@@ -1351,8 +1351,11 @@ io.on('connection', (socket) => {
 
   // ===== ÉCHANGE DES CANDIDATS ICE =====
   socket.on('ice-candidate', ({ roomId, candidate }) => {
-    socket.to(roomId).emit('ice-candidate', { candidate });
+  socket.to(roomId).emit('ice-candidate', { 
+    candidate, 
+    from: socket.data?.userId || socket.id 
   });
+});
 
   // ===== HEARTBEAT GÉNÉRAL =====
   socket.on('heartbeat', () => {
