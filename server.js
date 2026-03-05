@@ -1349,23 +1349,13 @@ io.on('connection', (socket) => {
     socket.emit('doctor-status', { doctorId, status });
   });
 
-  // ===== ✅ FIX 2 : PATIENT REJOINT EXPLICITEMENT LA ROOM (join-call-room) =====
-  // PatientCalling.js émet 'join-call-room' juste après call-user.
-  // Sans ce handler le patient n'est pas dans la room → ICE bloqué en 'checking'.
-  socket.on('join-call-room', ({ roomId }) => {
-    socket.join(roomId);
-    const room  = io.sockets.adapter.rooms.get(roomId);
-    const count = room ? room.size : 0;
-    console.log('join-call-room: ' + socket.id + ' -> room ' + roomId + ' (' + count + ' participants)');
-  });
-
   // ===== ÉCHANGE DES CANDIDATS ICE =====
   socket.on('ice-candidate', ({ roomId, candidate }) => {
-    socket.to(roomId).emit('ice-candidate', { 
-      candidate, 
-      from: socket.data?.userId || socket.id 
-    });
+  socket.to(roomId).emit('ice-candidate', { 
+    candidate, 
+    from: socket.data?.userId || socket.id 
   });
+});
 
   // ===== HEARTBEAT GÉNÉRAL =====
   socket.on('heartbeat', () => {
