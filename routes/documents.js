@@ -1,48 +1,56 @@
-// routes/documents.js - VERSION PRODUCTION CORRIGÉE
-// ✅ Ordre des routes corrigé
-// ✅ Route upload patient ajoutée et corrigée (plus de dépendance aux RDV)
-// ✅ Gestion d'erreurs complète
-// ✅ Validation des permissions
-// ✅ ✅ DOSSIERS SÉPARÉS : medical-documents/ et patient-uploads/
+// routes/documents.js - VERSION CLOUDINARY
+// ✅ Stockage persistant sur Cloudinary (fini les fichiers perdus sur Railway)
+// ✅ Toutes les routes originales conservées
+// ✅ download/:id redirige vers l'URL Cloudinary directement
 
 const express = require('express');
 const router = express.Router();
 const multer = require('multer');
-const path = require('path');
-const fs = require('fs');
+const { CloudinaryStorage } = require('multer-storage-cloudinary');
+const cloudinary = require('cloudinary').v2;
 const { authMiddleware } = require('../middleware/authMiddleware');
 const Document = require('../models/Document');
 const User = require('../models/User');
 
 // =====================================================
-// CONFIGURATION MULTER POUR UPLOAD - MODIFIÉE ✅
+// CONFIGURATION CLOUDINARY
+// Variables à ajouter sur Railway :
+//   CLOUDINARY_CLOUD_NAME=votre_cloud_name
+//   CLOUDINARY_API_KEY=votre_api_key
+//   CLOUDINARY_API_SECRET=votre_api_secret
 // =====================================================
-const storage = multer.diskStorage({
-  destination: function (req, file, cb) {
-    // ✅ MODIFICATION : dossier selon le type d'utilisateur
-    let uploadDir;
-    if (req.user.userType === 'medecin') {
-      uploadDir = 'uploads/medical-documents/';
-    } else {
-      uploadDir = 'uploads/patient-uploads/';
-    }
-    
-    // Créer le dossier s'il n'existe pas
-    if (!fs.existsSync(uploadDir)) {
-      fs.mkdirSync(uploadDir, { recursive: true });
-    }
-    cb(null, uploadDir);
-  },
-  filename: function (req, file, cb) {
-    // Générer un nom de fichier unique (inchangé)
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-    const ext = path.extname(file.originalname);
-    const basename = path.basename(file.originalname, ext).replace(/[^a-z0-9]/gi, '_');
-    cb(null, basename + '-' + uniqueSuffix + ext);
-  }
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key:    process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
 });
 
-// Filtre des fichiers
+// =====================================================
+// CONFIGURATION MULTER → CLOUDINARY
+// =====================================================
+const storage = new CloudinaryStorage({
+  cloudinary: cloudinary,
+  params: async (req, file) => {
+    // Dossier selon le type d'utilisateur
+    const folder = req.user.userType === 'medecin'
+      ? 'karangue/medical-documents'
+      : 'karangue/patient-uploads';
+
+    // Pour les PDFs : resource_type 'raw' (Cloudinary ne traite pas les PDFs comme images)
+    const isPdf = file.mimetype === 'application/pdf';
+
+    return {
+      folder,
+      resource_type: isPdf ? 'raw' : 'image',
+      // Nom de fichier unique
+      public_id: `${Date.now()}-${file.originalname.replace(/[^a-z0-9.]/gi, '_')}`,
+      // Pour les images : pas de transformation (garder l'original)
+      ...(isPdf ? {} : { format: undefined }),
+    };
+  },
+});
+
+// Filtre des fichiers (inchangé)
 const fileFilter = (req, file, cb) => {
   const allowedTypes = [
     'application/pdf',
@@ -51,7 +59,6 @@ const fileFilter = (req, file, cb) => {
     'image/png',
     'image/gif'
   ];
-  
   if (allowedTypes.includes(file.mimetype)) {
     cb(null, true);
   } else {
@@ -62,9 +69,7 @@ const fileFilter = (req, file, cb) => {
 const upload = multer({
   storage: storage,
   fileFilter: fileFilter,
-  limits: {
-    fileSize: 10 * 1024 * 1024 // 10MB
-  }
+  limits: { fileSize: 10 * 1024 * 1024 } // 10MB
 });
 
 // =====================================================
@@ -76,40 +81,29 @@ const upload = multer({
 // @access  Private (Médecin seulement)
 router.post('/upload', authMiddleware, upload.single('file'), async (req, res) => {
   try {
-    // Vérifier que l'utilisateur est un médecin
     if (req.user.userType !== 'medecin') {
-      // Supprimer le fichier uploadé
-      if (req.file && fs.existsSync(req.file.path)) {
-        fs.unlinkSync(req.file.path);
-      }
+      // Supprimer sur Cloudinary si upload a eu lieu
+      if (req.file?.filename) await cloudinary.uploader.destroy(req.file.filename);
       return res.status(403).json({ msg: 'Accès réservé aux médecins' });
     }
 
     const { patientId, title, type, confidentiality, description, tags } = req.body;
 
-    // Validation
     if (!patientId || !title || !req.file) {
-      // Supprimer le fichier uploadé
-      if (req.file && fs.existsSync(req.file.path)) {
-        fs.unlinkSync(req.file.path);
-      }
+      if (req.file?.filename) await cloudinary.uploader.destroy(req.file.filename);
       return res.status(400).json({ msg: 'Données manquantes (patientId, title, file requis)' });
     }
 
-    // Vérifier que le patient existe
     const patient = await User.findById(patientId);
     if (!patient || patient.userType !== 'patient') {
-      // Supprimer le fichier uploadé
-      if (req.file && fs.existsSync(req.file.path)) {
-        fs.unlinkSync(req.file.path);
-      }
+      if (req.file?.filename) await cloudinary.uploader.destroy(req.file.filename);
       return res.status(404).json({ msg: 'Patient non trouvé' });
     }
 
-    // Créer le document
     const document = new Document({
       title: title.trim(),
       description: description ? description.trim() : '',
+      // ✅ filePath = URL Cloudinary (permanent, pas de chemin disque)
       filePath: req.file.path,
       fileName: req.file.originalname,
       fileSize: req.file.size,
@@ -119,33 +113,22 @@ router.post('/upload', authMiddleware, upload.single('file'), async (req, res) =
       patient: patientId,
       doctor: req.user.id,
       uploadedBy: req.user.id,
-      uploadedByType: 'medecin',  // ✅ AJOUTÉ : type d'uploader
+      uploadedByType: 'medecin',
       tags: tags ? (typeof tags === 'string' ? JSON.parse(tags) : tags) : []
     });
 
     await document.save();
-
-    // Populer pour la réponse
     await document.populate('patient', 'firstname lastname email');
     await document.populate('doctor', 'firstname lastname speciality');
 
-    res.status(201).json({
-      msg: 'Document uploadé avec succès',
-      document
-    });
+    res.status(201).json({ msg: 'Document uploadé avec succès', document });
 
   } catch (error) {
     console.error('❌ Erreur upload document (médecin):', error);
-    
-    // Supprimer le fichier en cas d'erreur
-    if (req.file && fs.existsSync(req.file.path)) {
-      fs.unlinkSync(req.file.path);
+    if (req.file?.filename) {
+      try { await cloudinary.uploader.destroy(req.file.filename); } catch(e) {}
     }
-    
-    res.status(500).json({ 
-      msg: 'Erreur serveur',
-      error: error.message 
-    });
+    res.status(500).json({ msg: 'Erreur serveur', error: error.message });
   }
 });
 
@@ -154,44 +137,28 @@ router.post('/upload', authMiddleware, upload.single('file'), async (req, res) =
 // @access  Private (Patient seulement)
 router.post('/patient/upload', authMiddleware, upload.single('file'), async (req, res) => {
   try {
-    // Vérifier que l'utilisateur est un patient
     if (req.user.userType !== 'patient') {
-      // Supprimer le fichier uploadé
-      if (req.file && fs.existsSync(req.file.path)) {
-        fs.unlinkSync(req.file.path);
-      }
+      if (req.file?.filename) await cloudinary.uploader.destroy(req.file.filename);
       return res.status(403).json({ msg: 'Accès réservé aux patients' });
     }
 
-    // Récupération des données
     const { title, category, description, doctorId } = req.body;
 
-    // Validation incluant doctorId
     if (!title || !req.file || !doctorId) {
-      // Supprimer le fichier uploadé
-      if (req.file && fs.existsSync(req.file.path)) {
-        fs.unlinkSync(req.file.path);
-      }
-      return res.status(400).json({ 
-        msg: 'Données manquantes (title, file, doctorId requis)' 
-      });
+      if (req.file?.filename) await cloudinary.uploader.destroy(req.file.filename);
+      return res.status(400).json({ msg: 'Données manquantes (title, file, doctorId requis)' });
     }
 
-    // Vérifier que le médecin existe
     const doctor = await User.findById(doctorId);
     if (!doctor || doctor.userType !== 'medecin') {
-      // Supprimer le fichier uploadé
-      if (req.file && fs.existsSync(req.file.path)) {
-        fs.unlinkSync(req.file.path);
-      }
+      if (req.file?.filename) await cloudinary.uploader.destroy(req.file.filename);
       return res.status(404).json({ msg: 'Médecin non trouvé' });
     }
 
-    // Créer le document
     const document = new Document({
       title: title.trim(),
       description: description ? description.trim() : '',
-      filePath: req.file.path,
+      filePath: req.file.path,   // ✅ URL Cloudinary
       fileName: req.file.originalname,
       fileSize: req.file.size,
       fileType: req.file.mimetype,
@@ -200,33 +167,40 @@ router.post('/patient/upload', authMiddleware, upload.single('file'), async (req
       patient: req.user.id,
       doctor: doctorId,
       uploadedBy: req.user.id,
-      uploadedByType: 'patient',  // ✅ AJOUTÉ : type d'uploader
+      uploadedByType: 'patient',
       tags: category ? [category] : []
     });
 
     await document.save();
-
-    // Populer pour la réponse
     await document.populate('patient', 'firstname lastname email');
     await document.populate('doctor', 'firstname lastname speciality');
 
-    res.status(201).json({
-      msg: 'Document partagé avec succès',
-      document
-    });
+    res.status(201).json({ msg: 'Document partagé avec succès', document });
 
   } catch (error) {
     console.error('❌ Erreur upload document (patient):', error);
-    
-    // Supprimer le fichier en cas d'erreur
-    if (req.file && fs.existsSync(req.file.path)) {
-      fs.unlinkSync(req.file.path);
+    if (req.file?.filename) {
+      try { await cloudinary.uploader.destroy(req.file.filename); } catch(e) {}
     }
-    
-    res.status(500).json({ 
-      msg: 'Erreur serveur',
-      error: error.message 
+    res.status(500).json({ msg: 'Erreur serveur', error: error.message });
+  }
+});
+
+// @route   POST /api/documents/patient/check-similar
+// @desc    Vérifier si un document similaire existe déjà
+// @access  Private (Patient)
+router.post('/patient/check-similar', authMiddleware, async (req, res) => {
+  try {
+    const { title, doctorId } = req.body;
+    const similar = await Document.findOne({
+      title: title?.trim(),
+      patient: req.user.id,
+      doctor: doctorId,
+      isArchived: false
     });
+    res.json({ exists: !!similar, document: similar });
+  } catch (error) {
+    res.status(500).json({ msg: 'Erreur serveur' });
   }
 });
 
@@ -235,59 +209,43 @@ router.post('/patient/upload', authMiddleware, upload.single('file'), async (req
 // =====================================================
 
 // @route   GET /api/documents/doctor
-// @desc    Récupérer les documents d'un médecin
-// @access  Private (Médecin)
 router.get('/doctor', authMiddleware, async (req, res) => {
   try {
     if (req.user.userType !== 'medecin') {
       return res.status(403).json({ msg: 'Accès réservé aux médecins' });
     }
-
     const documents = await Document.find({ doctor: req.user.id })
       .populate('patient', 'firstname lastname email')
       .populate('doctor', 'firstname lastname speciality')
       .sort({ createdAt: -1 });
-
     res.json(documents);
   } catch (error) {
-    console.error('❌ Erreur récupération documents (médecin):', error);
     res.status(500).json({ msg: 'Erreur serveur' });
   }
 });
 
 // @route   GET /api/documents/patient/me
-// @desc    Récupérer tous les documents du patient connecté
-// @access  Private (Patient seulement)
 router.get('/patient/me', authMiddleware, async (req, res) => {
   try {
     if (req.user.userType !== 'patient') {
       return res.status(403).json({ msg: 'Accès réservé aux patients' });
     }
-
-    const documents = await Document.find({
-      patient: req.user.id,
-      isArchived: false
-    })
+    const documents = await Document.find({ patient: req.user.id, isArchived: false })
       .populate('patient', 'firstname lastname email')
       .populate('doctor', 'firstname lastname speciality')
       .sort({ createdAt: -1 });
-
     res.json(documents);
   } catch (error) {
-    console.error('❌ Erreur récupération documents (patient):', error);
     res.status(500).json({ msg: 'Erreur serveur' });
   }
 });
 
 // @route   GET /api/documents/patient/:patientId
-// @desc    Récupérer les documents d'un patient spécifique
-// @access  Private (Médecin)
 router.get('/patient/:patientId', authMiddleware, async (req, res) => {
   try {
     if (req.user.userType !== 'medecin') {
       return res.status(403).json({ msg: 'Accès réservé aux médecins' });
     }
-
     const documents = await Document.find({
       patient: req.params.patientId,
       doctor: req.user.id,
@@ -296,55 +254,41 @@ router.get('/patient/:patientId', authMiddleware, async (req, res) => {
       .populate('patient', 'firstname lastname email')
       .populate('doctor', 'firstname lastname speciality')
       .sort({ createdAt: -1 });
-
     res.json(documents);
   } catch (error) {
-    console.error('❌ Erreur récupération documents (patient):', error);
     res.status(500).json({ msg: 'Erreur serveur' });
   }
 });
 
 // @route   GET /api/documents/stats/doctor
-// @desc    Récupérer les statistiques des documents
-// @access  Private (Médecin)
 router.get('/stats/doctor', authMiddleware, async (req, res) => {
   try {
     if (req.user.userType !== 'medecin') {
       return res.status(403).json({ msg: 'Accès réservé aux médecins' });
     }
-
     const stats = await Document.aggregate([
-      {
-        $match: {
-          doctor: req.user.id
-        }
-      },
+      { $match: { doctor: req.user.id } },
       {
         $facet: {
           total: [{ $count: "count" }],
-          byType: [
-            { $group: { _id: "$type", count: { $sum: 1 } } }
-          ],
-          byConfidentiality: [
-            { $group: { _id: "$confidentiality", count: { $sum: 1 } } }
-          ],
-          recent: [
-            { $sort: { createdAt: -1 } },
-            { $limit: 10 }
-          ]
+          byType: [{ $group: { _id: "$type", count: { $sum: 1 } } }],
+          byConfidentiality: [{ $group: { _id: "$confidentiality", count: { $sum: 1 } } }],
+          recent: [{ $sort: { createdAt: -1 } }, { $limit: 10 }]
         }
       }
     ]);
-
     res.json(stats[0]);
   } catch (error) {
-    console.error('❌ Erreur statistiques:', error);
     res.status(500).json({ msg: 'Erreur serveur' });
   }
 });
 
+// =====================================================
+// ROUTE DOWNLOAD — ✅ CLOUDINARY : redirection directe
+// =====================================================
+
 // @route   GET /api/documents/download/:id
-// @desc    Télécharger un document
+// @desc    Télécharger / visualiser un document
 // @access  Private
 router.get('/download/:id', authMiddleware, async (req, res) => {
   try {
@@ -355,20 +299,16 @@ router.get('/download/:id', authMiddleware, async (req, res) => {
     }
 
     // Vérifier les permissions
-    const isDoctor = document.doctor.toString() === req.user.id;
+    const isDoctor  = document.doctor.toString()  === req.user.id;
     const isPatient = document.patient.toString() === req.user.id;
-    
+
     if (!isDoctor && !isPatient) {
       return res.status(403).json({ msg: 'Accès non autorisé à ce document' });
     }
 
-    // Vérifier que le fichier existe
-    if (!fs.existsSync(document.filePath)) {
-      return res.status(404).json({ msg: 'Fichier physique non trouvé sur le serveur' });
-    }
-
-    // Stream le fichier
-    res.download(document.filePath, document.fileName);
+    // ✅ filePath contient désormais l'URL Cloudinary directe
+    // On redirige le navigateur vers Cloudinary — fonctionne sur iOS, Android, Desktop
+    return res.redirect(document.filePath);
 
   } catch (error) {
     console.error('❌ Erreur téléchargement:', error);
@@ -376,159 +316,100 @@ router.get('/download/:id', authMiddleware, async (req, res) => {
   }
 });
 
+// =====================================================
+// ROUTES GET/PUT/DELETE individuelles
+// =====================================================
+
 // @route   GET /api/documents/:id
-// @desc    Récupérer un document spécifique
-// @access  Private
 router.get('/:id', authMiddleware, async (req, res) => {
   try {
     const document = await Document.findById(req.params.id)
       .populate('patient', 'firstname lastname email')
       .populate('doctor', 'firstname lastname speciality');
 
-    if (!document) {
-      return res.status(404).json({ msg: 'Document non trouvé' });
-    }
+    if (!document) return res.status(404).json({ msg: 'Document non trouvé' });
 
-    // Vérifier les permissions
-    const isDoctor = document.doctor._id.toString() === req.user.id;
+    const isDoctor  = document.doctor._id.toString()  === req.user.id;
     const isPatient = document.patient._id.toString() === req.user.id;
-    
-    if (!isDoctor && !isPatient) {
-      return res.status(403).json({ msg: 'Accès non autorisé à ce document' });
-    }
+    if (!isDoctor && !isPatient) return res.status(403).json({ msg: 'Accès non autorisé' });
 
     res.json(document);
   } catch (error) {
-    console.error('❌ Erreur récupération document:', error);
     res.status(500).json({ msg: 'Erreur serveur' });
   }
 });
 
-// =====================================================
-// ROUTES PUT - UPDATES
-// =====================================================
-
 // @route   PUT /api/documents/:id
-// @desc    Mettre à jour un document
-// @access  Private (Propriétaire seulement)
 router.put('/:id', authMiddleware, async (req, res) => {
   try {
     const { title, description, type, confidentiality, tags } = req.body;
-    
     const document = await Document.findById(req.params.id);
 
-    if (!document) {
-      return res.status(404).json({ msg: 'Document non trouvé' });
-    }
-
-    // Vérifier que l'utilisateur est le propriétaire (uploadedBy)
+    if (!document) return res.status(404).json({ msg: 'Document non trouvé' });
     if (document.uploadedBy.toString() !== req.user.id) {
       return res.status(403).json({ msg: 'Vous ne pouvez modifier que vos propres documents' });
     }
 
-    // Mettre à jour les champs
-    if (title) document.title = title.trim();
-    if (description !== undefined) document.description = description.trim();
-    if (type) document.type = type;
-    if (confidentiality) document.confidentiality = confidentiality;
-    if (tags) document.tags = tags;
+    if (title)                       document.title           = title.trim();
+    if (description !== undefined)   document.description     = description.trim();
+    if (type)                        document.type            = type;
+    if (confidentiality)             document.confidentiality = confidentiality;
+    if (tags)                        document.tags            = tags;
 
     await document.save();
-
-    // Populer pour la réponse
     await document.populate('patient', 'firstname lastname email');
     await document.populate('doctor', 'firstname lastname speciality');
 
-    res.json({
-      msg: 'Document mis à jour',
-      document
-    });
-
+    res.json({ msg: 'Document mis à jour', document });
   } catch (error) {
-    console.error('❌ Erreur mise à jour document:', error);
     res.status(500).json({ msg: 'Erreur serveur' });
   }
 });
 
 // @route   PUT /api/documents/:id/archive
-// @desc    Archiver un document
-// @access  Private (Médecin propriétaire seulement)
 router.put('/:id/archive', authMiddleware, async (req, res) => {
   try {
     const document = await Document.findById(req.params.id);
-
-    if (!document) {
-      return res.status(404).json({ msg: 'Document non trouvé' });
-    }
-
-    // Vérifier que l'utilisateur est le médecin propriétaire
+    if (!document) return res.status(404).json({ msg: 'Document non trouvé' });
     if (document.doctor.toString() !== req.user.id || req.user.userType !== 'medecin') {
       return res.status(403).json({ msg: 'Seul le médecin propriétaire peut archiver' });
     }
-
     await document.archive();
-
     res.json({ msg: 'Document archivé avec succès' });
-
   } catch (error) {
-    console.error('❌ Erreur archivage:', error);
     res.status(500).json({ msg: 'Erreur serveur' });
   }
 });
 
 // @route   PUT /api/documents/:id/restore
-// @desc    Restaurer un document archivé
-// @access  Private (Médecin propriétaire seulement)
 router.put('/:id/restore', authMiddleware, async (req, res) => {
   try {
     const document = await Document.findById(req.params.id);
-
-    if (!document) {
-      return res.status(404).json({ msg: 'Document non trouvé' });
-    }
-
-    // Vérifier que l'utilisateur est le médecin propriétaire
+    if (!document) return res.status(404).json({ msg: 'Document non trouvé' });
     if (document.doctor.toString() !== req.user.id || req.user.userType !== 'medecin') {
       return res.status(403).json({ msg: 'Seul le médecin propriétaire peut restaurer' });
     }
-
     await document.restore();
-
     res.json({ msg: 'Document restauré avec succès' });
-
   } catch (error) {
-    console.error('❌ Erreur restauration:', error);
     res.status(500).json({ msg: 'Erreur serveur' });
   }
 });
 
-// =====================================================
-// ROUTES DELETE
-// =====================================================
-
 // @route   DELETE /api/documents/:id
-// @desc    Supprimer un document
-// @access  Private
-//   - Médecin : peut supprimer tout document dont il est le doctor
-//   - Patient : peut supprimer uniquement ses propres uploads (uploadedByPatient)
 router.delete('/:id', authMiddleware, async (req, res) => {
   try {
     const document = await Document.findById(req.params.id);
+    if (!document) return res.status(404).json({ msg: 'Document non trouvé' });
 
-    if (!document) {
-      return res.status(404).json({ msg: 'Document non trouvé' });
-    }
-
-    const isDoctor = req.user.userType === 'medecin';
+    const isDoctor  = req.user.userType === 'medecin';
     const isPatient = req.user.userType === 'patient';
 
     if (isDoctor) {
-      // Le médecin peut supprimer tout document de son espace
       if (document.doctor.toString() !== req.user.id) {
         return res.status(403).json({ msg: 'Vous ne pouvez supprimer que les documents de vos patients' });
       }
     } else if (isPatient) {
-      // Le patient peut seulement supprimer ses propres uploads
       if (document.uploadedBy.toString() !== req.user.id) {
         return res.status(403).json({ msg: 'Vous ne pouvez supprimer que vos propres documents partagés' });
       }
@@ -536,14 +417,27 @@ router.delete('/:id', authMiddleware, async (req, res) => {
       return res.status(403).json({ msg: 'Accès non autorisé' });
     }
 
-    // Supprimer le fichier physique
-    if (fs.existsSync(document.filePath)) {
-      fs.unlinkSync(document.filePath);
+    // ✅ Supprimer sur Cloudinary (extraire le public_id depuis l'URL)
+    try {
+      // L'URL Cloudinary ressemble à :
+      // https://res.cloudinary.com/CLOUD/image/upload/v123/karangue/patient-uploads/nom.jpg
+      // https://res.cloudinary.com/CLOUD/raw/upload/v123/karangue/medical-documents/nom.pdf
+      const urlParts  = document.filePath.split('/upload/');
+      if (urlParts.length === 2) {
+        // Enlever la version (v1234/) et l'extension
+        const withoutVersion = urlParts[1].replace(/^v\d+\//, '');
+        const publicId = withoutVersion.replace(/\.[^/.]+$/, ''); // sans extension
+        const isPdf = document.fileType === 'application/pdf';
+        await cloudinary.uploader.destroy(publicId, {
+          resource_type: isPdf ? 'raw' : 'image'
+        });
+      }
+    } catch (cloudErr) {
+      console.warn('⚠️ Impossible de supprimer sur Cloudinary:', cloudErr.message);
+      // On continue quand même la suppression en BDD
     }
 
-    // Supprimer le document de la base
     await document.deleteOne();
-
     res.json({ msg: 'Document supprimé avec succès' });
 
   } catch (error) {
@@ -558,22 +452,13 @@ router.delete('/:id', authMiddleware, async (req, res) => {
 router.use((error, req, res, next) => {
   if (error instanceof multer.MulterError) {
     if (error.code === 'LIMIT_FILE_SIZE') {
-      return res.status(400).json({ 
-        msg: 'Fichier trop volumineux (maximum 10 MB)' 
-      });
+      return res.status(400).json({ msg: 'Fichier trop volumineux. Maximum : 10MB' });
     }
-    return res.status(400).json({ 
-      msg: 'Erreur lors de l\'upload du fichier',
-      error: error.message 
-    });
+    return res.status(400).json({ msg: `Erreur upload : ${error.message}` });
   }
-  
   if (error) {
-    return res.status(400).json({ 
-      msg: error.message 
-    });
+    return res.status(400).json({ msg: error.message });
   }
-  
   next();
 });
 
