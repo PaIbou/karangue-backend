@@ -2508,7 +2508,8 @@ app.use((req, res, next) => {
       communications: '/api/communications',
       admin: '/api/admin',
       health: '/api/health',
-      webrtc: '/api/webrtc/status'
+      webrtc: '/api/webrtc/status',
+      livekit: '/api/livekit'
     }
   });
 });
