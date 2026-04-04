@@ -1,18 +1,13 @@
-// routes/livekitRoutes.js — VERSION FINALE CORRIGÉE
+// routes/livekitRoutes.js
 //
-// ❌ BUG CORRIGÉ : identity = participantName (string nom)
-//    → Si deux personnes ont le même nom, LiveKit les kick mutuellement
-//    → Un utilisateur qui ouvre 2 onglets se kick lui-même
-//
-// ✅ FIX : identity = userId (MongoDB ObjectId, unique et stable)
-//          name     = participantName (affiché dans l'interface LiveKit)
-//
-// LiveKit distingue bien les deux :
-//   - identity : identifiant UNIQUE, ne peut pas être en double dans une room
-//   - name     : nom affiché, peut être dupliqué (deux "Jean Dupont" possibles)
+// ✅ CORRECTIONS APPLIQUÉES :
+// 1. identity = userId (unique, jamais le nom → évite les collisions)
+// 2. name     = participantName (affiché dans l'UI LiveKit)
+// 3. metadata = JSON { userType } → permet la détection de rôle sécurisée
+//    côté frontend via participant.metadata (plus de if name.includes('medecin'))
 
 const express = require('express');
-const router = express.Router();
+const router  = express.Router();
 const { AccessToken } = require('livekit-server-sdk');
 const { authMiddleware } = require('../middleware/authMiddleware');
 
@@ -23,17 +18,20 @@ const LIVEKIT_URL        = process.env.LIVEKIT_URL        || 'ws://localhost:788
 // ─────────────────────────────────────────────────────────────────────────────
 // POST /api/livekit/token
 //
-// Body accepté (deux formats pour compatibilité) :
-//   { roomName, participantName }               ← ancien format
-//   { roomName, participantId, participantName } ← nouveau format (recommandé)
+// Body accepté :
+//   { roomName, participantId, participantName }
 //
-// participantId  → devient l'identity LiveKit (doit être UNIQUE par room)
-// participantName → devient le name LiveKit (affiché dans l'UI)
+// participantId   → identity LiveKit (UNIQUE par room, ex: MongoDB ObjectId)
+// participantName → name LiveKit (affiché dans l'UI, peut être dupliqué)
+//
+// Le userType est lu depuis req.user (injecté par authMiddleware)
+// et placé dans les metadata du token → sécurisé, non falsifiable côté client
 // ─────────────────────────────────────────────────────────────────────────────
 router.post('/token', authMiddleware, async (req, res) => {
   try {
     const { roomName, participantName, participantId } = req.body;
 
+    // ── Validation ────────────────────────────────────────────────────────────
     if (!roomName) {
       return res.status(400).json({
         success: false,
@@ -41,27 +39,42 @@ router.post('/token', authMiddleware, async (req, res) => {
       });
     }
 
-    // ✅ FIX : on utilise participantId si fourni, sinon l'ID du JWT
-    // JAMAIS le nom comme identity → risque de collision
+    // ✅ identity = userId MongoDB (unique et stable)
+    // Priorité : participantId du body → id du JWT → _id du JWT
     const identity = participantId
       || req.user.id
       || req.user._id?.toString();
 
-    // Le nom affiché dans l'interface LiveKit
-    const displayName = participantName || identity;
-
     if (!identity) {
       return res.status(400).json({
         success: false,
-        message: 'Impossible de déterminer l\'identité du participant',
+        message: "Impossible de déterminer l'identité du participant",
       });
     }
 
-    // ── Créer le token ────────────────────────────────────────────────────────
+    // ✅ Nom affiché dans l'interface LiveKit
+    const displayName = participantName
+      || `${req.user.firstname || ''} ${req.user.lastname || ''}`.trim()
+      || identity;
+
+    // ✅ userType lu depuis le JWT (authMiddleware), non falsifiable par le client
+    // Valeurs possibles : 'medecin', 'patient', 'admin'
+    const userType = req.user.userType || req.user.role || 'patient';
+
+    // ── Création du token ─────────────────────────────────────────────────────
     const at = new AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET, {
-      identity,      // ✅ ID unique (userId MongoDB)
-      name: displayName, // ✅ Nom affiché dans l'UI LiveKit
+      identity,           // ID unique (userId MongoDB)
+      name: displayName,  // Nom affiché dans l'UI LiveKit
       ttl: '3h',
+
+      // ✅ METADATA : contient le userType de manière sécurisée
+      // Côté frontend : JSON.parse(participant.metadata)?.userType
+      // Cela remplace la détection fragile via participant.name.includes('medecin')
+      metadata: JSON.stringify({
+        userType,
+        userId:   identity,
+        userName: displayName,
+      }),
     });
 
     at.addGrant({
@@ -74,7 +87,10 @@ router.post('/token', authMiddleware, async (req, res) => {
 
     const token = await at.toJwt();
 
-    console.log(`✅ Token LiveKit — identity="${identity}" name="${displayName}" room="${roomName}"`);
+    console.log(
+      `✅ Token LiveKit — identity="${identity}" name="${displayName}"` +
+      ` userType="${userType}" room="${roomName}"`
+    );
 
     res.json({
       success:         true,
@@ -83,6 +99,7 @@ router.post('/token', authMiddleware, async (req, res) => {
       roomName,
       participantId:   identity,
       participantName: displayName,
+      userType,
     });
 
   } catch (error) {
@@ -95,7 +112,9 @@ router.post('/token', authMiddleware, async (req, res) => {
   }
 });
 
+// ─────────────────────────────────────────────────────────────────────────────
 // GET /api/livekit/status
+// ─────────────────────────────────────────────────────────────────────────────
 router.get('/status', (req, res) => {
   res.json({
     success: true,
