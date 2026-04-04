@@ -1,15 +1,8 @@
-// routes/livekitRoutes.js — VERSION FINALE CORRIGÉE
+// routes/livekitRoutes.js — VERSION FINALE AVEC MÉTADONNÉES
 //
-// ❌ BUG CORRIGÉ : identity = participantName (string nom)
-//    → Si deux personnes ont le même nom, LiveKit les kick mutuellement
-//    → Un utilisateur qui ouvre 2 onglets se kick lui-même
-//
-// ✅ FIX : identity = userId (MongoDB ObjectId, unique et stable)
-//          name     = participantName (affiché dans l'interface LiveKit)
-//
-// LiveKit distingue bien les deux :
-//   - identity : identifiant UNIQUE, ne peut pas être en double dans une room
-//   - name     : nom affiché, peut être dupliqué (deux "Jean Dupont" possibles)
+// ✅ identity = userId (MongoDB ObjectId, unique et stable)
+// ✅ name = participantName (affiché dans l'interface)
+// ✅ metadata = { userType, userId, role } pour détection frontend
 
 const express = require('express');
 const router = express.Router();
@@ -22,17 +15,10 @@ const LIVEKIT_URL        = process.env.LIVEKIT_URL        || 'ws://localhost:788
 
 // ─────────────────────────────────────────────────────────────────────────────
 // POST /api/livekit/token
-//
-// Body accepté (deux formats pour compatibilité) :
-//   { roomName, participantName }               ← ancien format
-//   { roomName, participantId, participantName } ← nouveau format (recommandé)
-//
-// participantId  → devient l'identity LiveKit (doit être UNIQUE par room)
-// participantName → devient le name LiveKit (affiché dans l'UI)
 // ─────────────────────────────────────────────────────────────────────────────
 router.post('/token', authMiddleware, async (req, res) => {
   try {
-    const { roomName, participantName, participantId } = req.body;
+    const { roomName, participantName, participantId, userType } = req.body;
 
     if (!roomName) {
       return res.status(400).json({
@@ -41,13 +27,11 @@ router.post('/token', authMiddleware, async (req, res) => {
       });
     }
 
-    // ✅ FIX : on utilise participantId si fourni, sinon l'ID du JWT
-    // JAMAIS le nom comme identity → risque de collision
+    // ✅ identity = ID unique (jamais le nom)
     const identity = participantId
       || req.user.id
       || req.user._id?.toString();
 
-    // Le nom affiché dans l'interface LiveKit
     const displayName = participantName || identity;
 
     if (!identity) {
@@ -57,11 +41,26 @@ router.post('/token', authMiddleware, async (req, res) => {
       });
     }
 
-    // ── Créer le token ────────────────────────────────────────────────────────
+    // ✅ Déterminer le userType
+    let userTypeValue = userType || req.user?.userType || 'patient';
+    if (userTypeValue === 'medecin' || userTypeValue === 'doctor' || userTypeValue === 'host') {
+      userTypeValue = 'medecin';
+    } else {
+      userTypeValue = 'patient';
+    }
+
+    const role = userTypeValue === 'medecin' ? 'host' : 'participant';
+
+    // ✅ Créer le token AVEC MÉTADONNÉES
     const at = new AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET, {
-      identity,      // ✅ ID unique (userId MongoDB)
-      name: displayName, // ✅ Nom affiché dans l'UI LiveKit
+      identity,
+      name: displayName,
       ttl: '3h',
+      metadata: JSON.stringify({
+        userType: userTypeValue,
+        userId: identity,
+        role: role,
+      }),
     });
 
     at.addGrant({
@@ -74,7 +73,7 @@ router.post('/token', authMiddleware, async (req, res) => {
 
     const token = await at.toJwt();
 
-    console.log(`✅ Token LiveKit — identity="${identity}" name="${displayName}" room="${roomName}"`);
+    console.log(`✅ Token LiveKit — identity="${identity}" name="${displayName}" userType="${userTypeValue}" room="${roomName}"`);
 
     res.json({
       success:         true,
@@ -83,6 +82,7 @@ router.post('/token', authMiddleware, async (req, res) => {
       roomName,
       participantId:   identity,
       participantName: displayName,
+      userType:        userTypeValue,
     });
 
   } catch (error) {
@@ -99,7 +99,7 @@ router.post('/token', authMiddleware, async (req, res) => {
 router.get('/status', (req, res) => {
   res.json({
     success: true,
-    message: '✅ LiveKit configuré',
+    message: '✅ LiveKit configuré avec métadonnées',
     url:     LIVEKIT_URL,
     apiKey:  LIVEKIT_API_KEY,
     mode:    process.env.NODE_ENV || 'development',

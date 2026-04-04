@@ -48,7 +48,8 @@ async function migrateDocuments() {
           folder,
           resource_type: isPdf ? 'raw' : 'image',
           public_id: `doc-${doc._id}`,
-          overwrite: true
+          overwrite: true,
+          access_mode: 'public' 
         });
 
         // ✅ Mettre à jour filePath avec l'URL Cloudinary
