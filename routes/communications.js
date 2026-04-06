@@ -1,17 +1,32 @@
 // routes/communications.js
+// VERSION 3.1 - AVEC GESTION DE L'EXPIRATION INTELLIGENTE ET PAUSE IMMÉDIATE
+//
+// AMÉLIORATIONS INTÉGRÉES :
+// ✅ Gestion de l'état 'paused' pour les sessions en pause
+// ✅ Réactivation automatique des sessions en pause
+// ✅ Pause immédiate quand dernier participant quitte
+// ✅ Support des codes link_only avec expiration
+// ✅ Nouvelles routes pour gérer les sessions créées
+// ✅ Regénération des codes d'accès
+// ✅ Événements Socket.io pour la synchronisation temps réel
+// ✅ Diffusion de l'événement 'session:paused' immédiat
+
 const express = require('express');
 const CommunicationSession = require('../models/CommunicationSession');
 const User = require('../models/User');
 
+// Configuration des délais d'expiration
+const LINK_ONLY_MAX_AGE_MS = 30 * 60 * 1000; // 30 minutes
+const PAUSE_DELAY_MS = 10 * 60 * 1000; // 10 minutes (pour information)
+
 // ✅ FACTORY FUNCTION — reçoit l'instance io injectée par server.js
-// Cela évite la dépendance circulaire (server → route → server)
 module.exports = function createCommunicationRouter(io) {
 const router = express.Router();
 
 // Namespace dédié aux communications
 const commNs = io ? io.of('/communications') : null;
 
-// Diffusion vers tous les clients (hors salle) + dans la room spécifique (participants dans la salle)
+// Diffusion vers tous les clients (hors salle) + dans la room spécifique
 function broadcastSessionEvent(eventName, data) {
   if (!commNs) {
     console.warn('⚠️ broadcastSessionEvent : namespace non disponible');
@@ -23,7 +38,6 @@ function broadcastSessionEvent(eventName, data) {
   commNs.emit(eventName, payload);
 
   // 2. Émission dans la room spécifique → reçu par les sockets IN-ROOM
-  // Les sockets rejoignent la room via socket.join(sessionId) lors du join-session
   const sessionId = data.sessionId || (data.session && data.session.sessionId);
   if (sessionId) {
     commNs.to(sessionId).emit(eventName, payload);
@@ -39,7 +53,9 @@ const {
   canJoinSession,
   canManageSession,
   validateSessionParams,
-  logCommunication
+  logCommunication,
+  validateLinkOnlySession,
+  canResumeSession
 } = require('../middleware/communicationMiddleware');
 
 // Appliquer le middleware d'authentification et logging à toutes les routes
@@ -107,7 +123,6 @@ router.post('/sessions', validateSessionParams, canCreateSession, async (req, re
         status: 'pending'
       }));
 
-      // Ajouter aussi les emails qui ne correspondent pas à des utilisateurs existants
       const existingEmails = invitedUsers.map(u => u.email);
       const newEmails = invitedEmails.filter(email => !existingEmails.includes(email));
       
@@ -120,11 +135,8 @@ router.post('/sessions', validateSessionParams, canCreateSession, async (req, re
     }
 
     await session.save();
-
-    // Populer les informations du créateur
     await session.populate('creator', 'firstname lastname email');
 
-    // 🔥 DIFFUSER L'ÉVÉNEMENT - SESSION CRÉÉE
     if (broadcastSessionEvent && session.accessType !== 'private') {
       broadcastSessionEvent('session:created', {
         session: {
@@ -148,7 +160,6 @@ router.post('/sessions', validateSessionParams, canCreateSession, async (req, re
           createdAt: session.createdAt
         }
       });
-      console.log('✅ Événement session:created diffusé');
     }
 
     res.status(201).json({
@@ -208,23 +219,19 @@ router.get('/sessions/available', async (req, res) => {
     
     const skip = (page - 1) * limit;
     
-    // Construire la requête de filtrage
     const filter = {
-      status: { $in: ['scheduled', 'active'] },
+      status: { $in: ['scheduled', 'active', 'paused'] },
       deletedAt: { $exists: false }
     };
     
-    // Filtrer par type de session
     if (type) {
       filter.sessionType = type;
     }
     
-    // Filtrer par catégorie
     if (category) {
       filter.category = category;
     }
     
-    // Recherche textuelle
     if (search) {
       filter.$or = [
         { title: { $regex: search, $options: 'i' } },
@@ -233,8 +240,6 @@ router.get('/sessions/available', async (req, res) => {
       ];
     }
     
-    // Si l'utilisateur n'est pas admin, limiter aux sessions publiques
-    // et aux sessions privées où il est invité
     if (req.user.userType !== 'admin' && showOnlyPublic !== 'false') {
       const userId = req.user.id;
       
@@ -253,7 +258,6 @@ router.get('/sessions/available', async (req, res) => {
       ];
     }
     
-    // Récupérer les sessions
     const [sessions, total] = await Promise.all([
       CommunicationSession.find(filter)
         .populate('creator', 'firstname lastname speciality')
@@ -264,7 +268,6 @@ router.get('/sessions/available', async (req, res) => {
       CommunicationSession.countDocuments(filter)
     ]);
     
-    // Enrichir avec les informations utiles
     const enrichedSessions = sessions.map(session => ({
       id: session._id,
       sessionId: session.sessionId,
@@ -283,7 +286,8 @@ router.get('/sessions/available', async (req, res) => {
       isLocked: session.isLocked,
       tags: session.tags,
       language: session.language,
-      canJoin: true,
+      canJoin: session.status !== 'ended',
+      isPaused: session.status === 'paused',
       joinUrl: `${process.env.FRONTEND_URL || 'http://localhost:3000'}/communication/join/${session.sessionId}`,
       joinCode: (session.accessType === 'link_only' && session.creator?._id?.toString() === req.user.id) ? session.joinCode : undefined
     }));
@@ -347,7 +351,7 @@ router.get('/sessions/my-sessions', async (req, res) => {
             { 'invitedParticipants.userId': userId },
             { 'invitedParticipants.email': req.user.email }
           ],
-          status: { $in: ['scheduled', 'active'] }
+          status: { $in: ['scheduled', 'active', 'paused'] }
         };
         break;
       case 'past':
@@ -359,7 +363,7 @@ router.get('/sessions/my-sessions', async (req, res) => {
           status: 'ended'
         };
         break;
-      default: // 'all'
+      default:
         filter = {
           $or: [
             { creator: userId },
@@ -382,7 +386,6 @@ router.get('/sessions/my-sessions', async (req, res) => {
       CommunicationSession.countDocuments(filter)
     ]);
     
-    // Enrichir les sessions avec des informations spécifiques à l'utilisateur
     const enrichedSessions = sessions.map(session => {
       const userParticipant = session.participants?.find(
         p => p.userId.toString() === userId && !p.leftAt
@@ -411,7 +414,9 @@ router.get('/sessions/my-sessions', async (req, res) => {
         actualEnd: session.actualEnd,
         duration: session.duration,
         joinUrl: session.generateInviteLink?.() || '',
-        canManage: session.creator._id.toString() === userId || req.user.userType === 'admin'
+        canManage: session.creator._id.toString() === userId || req.user.userType === 'admin',
+        isPaused: session.status === 'paused',
+        endedReason: session.endedReason
       };
     });
     
@@ -424,14 +429,14 @@ router.get('/sessions/my-sessions', async (req, res) => {
           participating: await CommunicationSession.countDocuments({ 
             'participants.userId': userId,
             'participants.leftAt': { $exists: false },
-            status: { $in: ['scheduled', 'active'] }
+            status: { $in: ['scheduled', 'active', 'paused'] }
           }),
           invited: await CommunicationSession.countDocuments({
             $or: [
               { 'invitedParticipants.userId': userId },
               { 'invitedParticipants.email': req.user.email }
             ],
-            status: { $in: ['scheduled', 'active'] }
+            status: { $in: ['scheduled', 'active', 'paused'] }
           }),
           past: await CommunicationSession.countDocuments({
             $or: [
@@ -456,6 +461,132 @@ router.get('/sessions/my-sessions', async (req, res) => {
       success: false,
       message: 'Erreur lors de la récupération de vos sessions',
       code: 'MY_SESSIONS_ERROR',
+      error: error.message
+    });
+  }
+});
+
+/**
+ * @route   GET /api/communications/sessions/my-created-sessions
+ * @desc    Récupérer TOUTES les sessions créées par l'utilisateur (avec codes d'accès)
+ * @access  Private - Permet de récupérer les codes perdus
+ */
+router.get('/sessions/my-created-sessions', async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { includeEnded = false } = req.query;
+    
+    const filter = {
+      creator: userId,
+      deletedAt: { $exists: false }
+    };
+    
+    if (includeEnded !== 'true') {
+      filter.status = { $in: ['scheduled', 'active', 'paused'] };
+    }
+    
+    const sessions = await CommunicationSession.find(filter)
+      .populate('creator', 'firstname lastname')
+      .sort({ createdAt: -1 })
+      .lean();
+    
+    const enrichedSessions = sessions.map(session => ({
+      id: session._id,
+      sessionId: session.sessionId,
+      title: session.title,
+      description: session.description,
+      sessionType: session.sessionType,
+      accessType: session.accessType,
+      status: session.status,
+      joinCode: session.joinCode || null,
+      joinUrl: `${process.env.FRONTEND_URL || 'http://localhost:3000'}/communication/join/${session.sessionId}`,
+      createdAt: session.createdAt,
+      scheduledStart: session.scheduledStart,
+      scheduledEnd: session.scheduledEnd,
+      currentParticipants: session.participants?.filter(p => !p.leftAt).length || 0,
+      maxParticipants: session.maxParticipants,
+      isLocked: session.isLocked,
+      isPaused: session.status === 'paused',
+      canRegenerateCode: session.accessType === 'link_only' && session.status !== 'ended',
+      endedReason: session.endedReason
+    }));
+    
+    res.json({
+      success: true,
+      data: {
+        sessions: enrichedSessions,
+        count: enrichedSessions.length
+      },
+      message: enrichedSessions.length === 0 
+        ? "Vous n'avez créé aucune session active" 
+        : `${enrichedSessions.length} session(s) trouvée(s)`,
+      timestamp: new Date().toISOString()
+    });
+  } catch (error) {
+    console.error('❌ Erreur récupération sessions créées:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Erreur lors de la récupération de vos sessions',
+      code: 'MY_CREATED_SESSIONS_ERROR',
+      error: error.message
+    });
+  }
+});
+
+/**
+ * @route   POST /api/communications/sessions/:sessionId/regenerate-code
+ * @desc    Regénérer le code d'accès pour une session link_only
+ * @access  Private (creator seulement)
+ */
+router.post('/sessions/:sessionId/regenerate-code', async (req, res) => {
+  try {
+    const { sessionId } = req.params;
+    
+    const session = await CommunicationSession.findOne({
+      $or: [{ sessionId }, { _id: sessionId.match(/^[a-f\d]{24}$/i) ? sessionId : null }],
+      creator: req.user.id,
+      accessType: 'link_only',
+      deletedAt: { $exists: false },
+      status: { $in: ['scheduled', 'active', 'paused'] }
+    });
+    
+    if (!session) {
+      return res.status(404).json({
+        success: false,
+        message: 'Session non trouvée ou vous n\'êtes pas le créateur',
+        code: 'SESSION_NOT_FOUND_OR_NOT_CREATOR'
+      });
+    }
+    
+    const newCode = String(Math.floor(100000 + Math.random() * 900000));
+    session.joinCode = newCode;
+    session.updatedAt = new Date();
+    await session.save();
+    
+    // Diffuser l'événement de mise à jour du code
+    if (broadcastSessionEvent) {
+      broadcastSessionEvent('session:code-regenerated', {
+        sessionId: session.sessionId,
+        title: session.title
+      });
+    }
+    
+    res.json({
+      success: true,
+      message: 'Code d\'accès régénéré avec succès',
+      data: {
+        sessionId: session.sessionId,
+        joinCode: newCode,
+        joinUrl: session.generateInviteLink()
+      },
+      timestamp: new Date().toISOString()
+    });
+  } catch (error) {
+    console.error('❌ Erreur régénération code:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Erreur lors de la régénération du code',
+      code: 'REGENERATE_CODE_ERROR',
       error: error.message
     });
   }
@@ -513,6 +644,7 @@ router.get('/sessions/:sessionId', canJoinSession, async (req, res) => {
           invitedParticipants: session.invitedParticipants,
           bannedParticipants: session.bannedParticipants,
           moderators: session.moderators,
+          endedReason: session.endedReason,
           userPermissions: {
             canJoin: !isParticipant,
             canLeave: isParticipant,
@@ -547,7 +679,8 @@ router.get('/sessions/:sessionId', canJoinSession, async (req, res) => {
 router.post('/sessions/:sessionId/join', canJoinSession, async (req, res) => {
   try {
     const session = req.communicationSession;
-    const { peerId, password } = req.body;
+    const { peerId, password, code } = req.body;
+    const sessionWasPaused = req.sessionWasPaused || false;
     
     // Vérifier le mot de passe si nécessaire
     if (session.accessType === 'password_protected' && session.password) {
@@ -560,18 +693,46 @@ router.post('/sessions/:sessionId/join', canJoinSession, async (req, res) => {
       }
     }
 
-    // link_only : le code a deja ete verifie via /verify-join-code avant ce call
-    // On laisse passer - pas de double verification ici
+    // Vérifier le code pour les sessions link_only
+    if (session.accessType === 'link_only' && session.creator.toString() !== req.user.id) {
+      if (!code || code !== session.joinCode) {
+        return res.status(403).json({
+          success: false,
+          message: 'Code d\'accès invalide',
+          code: 'INVALID_JOIN_CODE'
+        });
+      }
+      
+      // Vérifier l'expiration du code (30 min max pour les non-créateurs)
+      const lastActivity = session.updatedAt || session.createdAt;
+      if (Date.now() - new Date(lastActivity).getTime() > LINK_ONLY_MAX_AGE_MS) {
+        return res.status(410).json({
+          success: false,
+          message: 'Le code d\'accès a expiré après 30 minutes d\'inactivité',
+          code: 'LINK_CODE_EXPIRED'
+        });
+      }
+    }
+    
+    // ✅ Si la session était en pause, la réactiver
+    let reactivated = false;
+    if (session.status === 'paused') {
+      session.resume();
+      reactivated = true;
+    }
     
     // Vérifier si l'utilisateur est déjà dans la session
     if (session.isActiveParticipant(req.user.id)) {
+      await session.save();
       return res.status(200).json({
         success: true,
-        message: 'Déjà connecté à la session',
+        message: reactivated ? 'Session réactivée - déjà connecté' : 'Déjà connecté à la session',
         code: 'ALREADY_JOINED',
         data: {
           sessionId: session.sessionId,
-          role: 'participant'
+          role: 'participant',
+          wasPaused: sessionWasPaused,
+          reactivated
         }
       });
     }
@@ -579,8 +740,8 @@ router.post('/sessions/:sessionId/join', canJoinSession, async (req, res) => {
     // Ajouter l'utilisateur comme participant
     const participant = session.addParticipant(req.user.id, peerId);
     
-    // Mettre à jour le statut si c'est le premier participant et que la session est programmée
-    if (session.status === 'scheduled' && session.currentParticipants > 0) {
+    // Mettre à jour le statut si c'est le premier participant
+    if (session.currentParticipants > 0 && session.status === 'scheduled') {
       session.status = 'active';
       session.actualStart = session.actualStart || new Date();
     }
@@ -597,28 +758,36 @@ router.post('/sessions/:sessionId/join', canJoinSession, async (req, res) => {
     
     await session.save();
     
-    // 🔥 DIFFUSER L'ÉVÉNEMENT - PARTICIPANT REJOINT
+    // 🔥 DIFFUSER L'ÉVÉNEMENT
     if (broadcastSessionEvent) {
       broadcastSessionEvent('session:participant-count-updated', {
         sessionId: session.sessionId,
         currentParticipants: session.currentParticipants,
         maxParticipants: session.maxParticipants
       });
-      console.log('✅ Événement participant joined diffusé');
+      
+      if (reactivated) {
+        broadcastSessionEvent('session:resumed', {
+          sessionId: session.sessionId,
+          title: session.title,
+          message: 'La session a été réactivée'
+        });
+      }
     }
     
-    // Populer les informations de l'utilisateur
     await session.populate('participants.userId', 'firstname lastname email userType');
     
     res.json({
       success: true,
-      message: 'Session rejointe avec succès',
+      message: reactivated ? 'Session réactivée et rejointe avec succès' : 'Session rejointe avec succès',
       data: {
         session: {
           id: session._id,
           sessionId: session.sessionId,
           title: session.title,
           status: session.status,
+          wasPaused: sessionWasPaused,
+          reactivated,
           currentParticipants: session.currentParticipants,
           maxParticipants: session.maxParticipants,
           participant: {
@@ -657,7 +826,9 @@ router.post('/sessions/:sessionId/join', canJoinSession, async (req, res) => {
 router.post('/sessions/:sessionId/leave', async (req, res) => {
   try {
     const { sessionId } = req.params;
-    const session = await CommunicationSession.findById(sessionId);
+    const session = await CommunicationSession.findOne({
+      $or: [{ sessionId }, { _id: sessionId.match(/^[a-f\d]{24}$/i) ? sessionId : null }]
+    });
     
     if (!session) {
       return res.status(404).json({
@@ -667,7 +838,6 @@ router.post('/sessions/:sessionId/leave', async (req, res) => {
       });
     }
     
-    // Vérifier si l'utilisateur est dans la session
     if (!session.isActiveParticipant(req.user.id)) {
       return res.status(400).json({
         success: false,
@@ -676,33 +846,41 @@ router.post('/sessions/:sessionId/leave', async (req, res) => {
       });
     }
     
-    // Retirer l'utilisateur
+    const wasAlone = session.currentParticipants === 1;
+    
     session.removeParticipant(req.user.id);
+    session.updatedAt = new Date();
     
     // Si c'est le créateur qui quitte, désigner un nouveau host ou terminer la session
     if (session.creator.toString() === req.user.id && session.currentParticipants > 0) {
-      // Trouver un autre participant pour devenir host
       const nextHost = session.getActiveParticipants().find(p => p.userId.toString() !== req.user.id);
-      
       if (nextHost) {
         nextHost.role = 'host';
         session.creator = nextHost.userId;
-      } else {
-        // Plus de participants, terminer la session
-        session.status = 'ended';
-        session.actualEnd = new Date();
       }
     }
     
-    // Si plus de participants, terminer la session
-    if (session.currentParticipants === 0) {
-      session.status = 'ended';
-      session.actualEnd = new Date();
+    // ✅ AMÉLIORATION : Pause immédiate si plus de participants
+    let wasPaused = false;
+    if (session.currentParticipants === 0 && session.status === 'active') {
+      session.pause();
+      wasPaused = true;
+      console.log(`⏸️ Session "${session.title}" mise en pause immédiatement (plus de participants)`);
+      
+      // Diffuser l'événement pour informer les clients
+      if (broadcastSessionEvent) {
+        broadcastSessionEvent('session:paused', {
+          sessionId: session.sessionId,
+          title: session.title,
+          message: 'Session mise en pause - rejoignable pendant 1 heure',
+          canResume: true,
+          expiresIn: PAUSE_DELAY_MS
+        });
+      }
     }
     
     await session.save();
     
-    // 🔥 DIFFUSER L'ÉVÉNEMENT - PARTICIPANT QUITTÉ
     if (broadcastSessionEvent) {
       broadcastSessionEvent('session:participant-count-updated', {
         sessionId: session.sessionId,
@@ -713,11 +891,13 @@ router.post('/sessions/:sessionId/leave', async (req, res) => {
     
     res.json({
       success: true,
-      message: 'Session quittée avec succès',
+      message: wasPaused ? 'Session quittée et mise en pause' : 'Session quittée avec succès',
       data: {
         sessionId: session.sessionId,
         currentParticipants: session.currentParticipants,
-        status: session.status
+        status: session.status,
+        wasPaused,
+        wasAlone
       },
       timestamp: new Date().toISOString()
     });
@@ -727,6 +907,47 @@ router.post('/sessions/:sessionId/leave', async (req, res) => {
       success: false,
       message: 'Erreur lors de la déconnexion de la session',
       code: 'LEAVE_SESSION_ERROR',
+      error: error.message
+    });
+  }
+});
+
+/**
+ * @route   POST /api/communications/sessions/:sessionId/resume
+ * @desc    Réactiver une session en pause
+ * @access  Private (creator/admin seulement)
+ */
+router.post('/sessions/:sessionId/resume', canResumeSession, async (req, res) => {
+  try {
+    const session = req.communicationSession;
+    
+    session.resume();
+    await session.save();
+    
+    if (broadcastSessionEvent) {
+      broadcastSessionEvent('session:resumed', {
+        sessionId: session.sessionId,
+        title: session.title,
+        message: 'La session a été réactivée par le créateur'
+      });
+    }
+    
+    res.json({
+      success: true,
+      message: 'Session réactivée avec succès',
+      data: {
+        sessionId: session.sessionId,
+        title: session.title,
+        status: session.status
+      },
+      timestamp: new Date().toISOString()
+    });
+  } catch (error) {
+    console.error('❌ Erreur réactivation session:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Erreur lors de la réactivation de la session',
+      code: 'RESUME_SESSION_ERROR',
       error: error.message
     });
   }
@@ -752,7 +973,6 @@ router.put('/sessions/:sessionId', canManageSession, validateSessionParams, asyn
       });
     }
     
-    // Vérifier quelles mises à jour sont autorisées
     const allowedUpdates = [
       'title',
       'description',
@@ -769,11 +989,8 @@ router.put('/sessions/:sessionId', canManageSession, validateSessionParams, asyn
       'networkConfig'
     ];
     
-    // Admins peuvent tout modifier
     if (req.user.userType !== 'admin') {
-      // Hosts peuvent modifier les paramètres de base
       if (req.isSessionHost) {
-        // Hosts peuvent tout sauf networkConfig avancé
         const hostAllowed = allowedUpdates.filter(u => u !== 'networkConfig');
         Object.keys(updates).forEach(key => {
           if (!hostAllowed.includes(key)) {
@@ -781,7 +998,6 @@ router.put('/sessions/:sessionId', canManageSession, validateSessionParams, asyn
           }
         });
       } else if (req.isSessionModerator) {
-        // Modérateurs peuvent seulement verrouiller/déverrouiller
         const moderatorAllowed = ['isLocked'];
         Object.keys(updates).forEach(key => {
           if (!moderatorAllowed.includes(key)) {
@@ -791,15 +1007,14 @@ router.put('/sessions/:sessionId', canManageSession, validateSessionParams, asyn
       }
     }
     
-    // Appliquer les mises à jour
     Object.keys(updates).forEach(key => {
       session[key] = updates[key];
     });
     
+    session.updatedAt = new Date();
     await session.save();
     await session.populate('creator', 'firstname lastname email');
     
-    // 🔥 DIFFUSER L'ÉVÉNEMENT - SESSION MISE À JOUR
     if (broadcastSessionEvent) {
       broadcastSessionEvent('session:updated', {
         session: {
@@ -816,7 +1031,6 @@ router.put('/sessions/:sessionId', canManageSession, validateSessionParams, asyn
           updatedAt: session.updatedAt
         }
       });
-      console.log('✅ Événement session:updated diffusé');
     }
     
     res.json({
@@ -866,19 +1080,14 @@ router.delete('/sessions/:sessionId', canManageSession, async (req, res) => {
       });
     }
     
-    // Marquer comme terminée plutôt que supprimer physiquement
-    session.status = 'ended';
-    session.actualEnd = new Date();
+    session.terminate('manual_termination', true);
     session.deletedAt = new Date();
-    
     await session.save();
     
-    // 🔥 DIFFUSER L'ÉVÉNEMENT - SESSION SUPPRIMÉE
     if (broadcastSessionEvent) {
       broadcastSessionEvent('session:deleted', {
         sessionId: session.sessionId
       });
-      console.log('✅ Événement session:deleted diffusé');
     }
     
     res.json({
@@ -887,7 +1096,8 @@ router.delete('/sessions/:sessionId', canManageSession, async (req, res) => {
       data: {
         sessionId: session.sessionId,
         endedAt: session.actualEnd,
-        duration: session.duration
+        duration: session.duration,
+        endedReason: session.endedReason
       },
       timestamp: new Date().toISOString()
     });
@@ -922,15 +1132,12 @@ router.post('/sessions/:sessionId/invite', canManageSession, async (req, res) =>
       });
     }
     
-    // Trouver les utilisateurs existants par userId
     const existingUsers = await User.find({ 
       _id: { $in: userIds } 
     }).select('_id email');
     
-    // Ajouter les invitations
     const newInvitations = [];
     
-    // Invitations par userId
     existingUsers.forEach(user => {
       const alreadyInvited = session.invitedParticipants.some(
         inv => inv.userId && inv.userId.toString() === user._id.toString()
@@ -945,7 +1152,6 @@ router.post('/sessions/:sessionId/invite', canManageSession, async (req, res) =>
       }
     });
     
-    // Invitations par email
     emails.forEach(email => {
       const alreadyInvited = session.invitedParticipants.some(
         inv => inv.email && inv.email.toLowerCase() === email.toLowerCase()
@@ -959,8 +1165,8 @@ router.post('/sessions/:sessionId/invite', canManageSession, async (req, res) =>
       }
     });
     
-    // Ajouter les nouvelles invitations
     session.invitedParticipants.push(...newInvitations);
+    session.updatedAt = new Date();
     await session.save();
     
     res.json({
@@ -1004,7 +1210,6 @@ router.post('/sessions/:sessionId/participants/:userId/mute', canManageSession, 
       });
     }
     
-    // Trouver le participant
     const participant = session.participants.find(
       p => p.userId.toString() === userId && !p.leftAt
     );
@@ -1017,7 +1222,6 @@ router.post('/sessions/:sessionId/participants/:userId/mute', canManageSession, 
       });
     }
     
-    // Ne pas permettre de muter le host sauf par admin
     if (participant.role === 'host' && req.user.userType !== 'admin') {
       return res.status(403).json({
         success: false,
@@ -1026,10 +1230,10 @@ router.post('/sessions/:sessionId/participants/:userId/mute', canManageSession, 
       });
     }
     
-    // Mettre à jour l'état média
     if (audio) participant.mediaState.audio = false;
     if (video) participant.mediaState.video = false;
     
+    session.updatedAt = new Date();
     await session.save();
     
     res.json({
@@ -1074,7 +1278,6 @@ router.post('/sessions/:sessionId/participants/:userId/remove', canManageSession
       });
     }
     
-    // Ne pas permettre de retirer le host sauf par admin
     const participant = session.participants.find(
       p => p.userId.toString() === userId && !p.leftAt
     );
@@ -1095,19 +1298,18 @@ router.post('/sessions/:sessionId/participants/:userId/remove', canManageSession
       });
     }
     
-    // Retirer le participant
     session.removeParticipant(userId);
     
-    // Ajouter à la liste des bannis si nécessaire
     if (req.body.ban) {
       session.bannedParticipants.push({
         userId,
         bannedBy: req.user.id,
         reason: reason || 'Retiré par le modérateur',
-        duration: req.body.banDuration || 60 // 1 heure par défaut
+        duration: req.body.banDuration || 60
       });
     }
     
+    session.updatedAt = new Date();
     await session.save();
     
     res.json({
@@ -1140,7 +1342,6 @@ router.post('/sessions/:sessionId/participants/:userId/remove', canManageSession
  */
 router.get('/stats', async (req, res) => {
   try {
-    // Vérifier les droits admin
     if (req.user.userType !== 'admin') {
       return res.status(403).json({
         success: false,
@@ -1152,6 +1353,7 @@ router.get('/stats', async (req, res) => {
     const [
       totalSessions,
       activeSessions,
+      pausedSessions,
       scheduledSessions,
       endedSessions,
       totalParticipants,
@@ -1159,13 +1361,17 @@ router.get('/stats', async (req, res) => {
       peakConcurrent,
       sessionsByType,
       sessionsByCategory,
+      sessionsByEndedReason,
       recentSessions,
       topCreators
     ] = await Promise.all([
-      // Statistiques de base
       CommunicationSession.countDocuments({ deletedAt: { $exists: false } }),
       CommunicationSession.countDocuments({ 
         status: 'active',
+        deletedAt: { $exists: false }
+      }),
+      CommunicationSession.countDocuments({ 
+        status: 'paused',
         deletedAt: { $exists: false }
       }),
       CommunicationSession.countDocuments({ 
@@ -1176,15 +1382,12 @@ router.get('/stats', async (req, res) => {
         status: 'ended',
         deletedAt: { $exists: false }
       }),
-      
-      // Statistiques participants
       CommunicationSession.aggregate([
         { $match: { deletedAt: { $exists: false } } },
         { $unwind: '$participants' },
         { $match: { 'participants.leftAt': { $exists: false } } },
         { $count: 'total' }
       ]),
-      
       CommunicationSession.aggregate([
         { $match: { deletedAt: { $exists: false }, status: 'ended' } },
         { 
@@ -1202,7 +1405,6 @@ router.get('/stats', async (req, res) => {
         },
         { $group: { _id: null, avg: { $avg: '$participantCount' } } }
       ]),
-      
       CommunicationSession.aggregate([
         { $match: { deletedAt: { $exists: false } } },
         { 
@@ -1212,29 +1414,26 @@ router.get('/stats', async (req, res) => {
         },
         { $group: { _id: null, max: { $max: '$peak' } } }
       ]),
-      
-      // Distribution par type
       CommunicationSession.aggregate([
         { $match: { deletedAt: { $exists: false } } },
         { $group: { _id: '$sessionType', count: { $sum: 1 } } },
         { $sort: { count: -1 } }
       ]),
-      
-      // Distribution par catégorie
       CommunicationSession.aggregate([
         { $match: { deletedAt: { $exists: false } } },
         { $group: { _id: '$category', count: { $sum: 1 } } },
         { $sort: { count: -1 } }
       ]),
-      
-      // Sessions récentes
+      CommunicationSession.aggregate([
+        { $match: { deletedAt: { $exists: false }, endedReason: { $ne: null } } },
+        { $group: { _id: '$endedReason', count: { $sum: 1 } } },
+        { $sort: { count: -1 } }
+      ]),
       CommunicationSession.find({ deletedAt: { $exists: false } })
         .populate('creator', 'firstname lastname userType')
         .sort({ createdAt: -1 })
         .limit(10)
         .lean(),
-      
-      // Top créateurs
       CommunicationSession.aggregate([
         { $match: { deletedAt: { $exists: false } } },
         { $group: { 
@@ -1269,6 +1468,7 @@ router.get('/stats', async (req, res) => {
         overview: {
           totalSessions,
           activeSessions,
+          pausedSessions,
           scheduledSessions,
           endedSessions,
           totalParticipants: totalParticipants[0]?.total || 0,
@@ -1276,6 +1476,9 @@ router.get('/stats', async (req, res) => {
           peakConcurrent: peakConcurrent[0]?.max || 0,
           utilizationRate: totalSessions > 0 
             ? Math.round((activeSessions / totalSessions) * 100) 
+            : 0,
+          pausedRate: totalSessions > 0
+            ? Math.round((pausedSessions / totalSessions) * 100)
             : 0
         },
         distribution: {
@@ -1286,6 +1489,10 @@ router.get('/stats', async (req, res) => {
           byCategory: sessionsByCategory.reduce((acc, curr) => {
             acc[curr._id] = curr.count;
             return acc;
+          }, {}),
+          byEndedReason: sessionsByEndedReason.reduce((acc, curr) => {
+            acc[curr._id] = curr.count;
+            return acc;
           }, {})
         },
         recentSessions: recentSessions.map(session => ({
@@ -1294,6 +1501,7 @@ router.get('/stats', async (req, res) => {
           title: session.title,
           sessionType: session.sessionType,
           status: session.status,
+          endedReason: session.endedReason,
           creator: session.creator,
           currentParticipants: session.participants?.filter(p => !p.leftAt).length || 0,
           maxParticipants: session.maxParticipants,
@@ -1314,7 +1522,6 @@ router.get('/stats', async (req, res) => {
   }
 });
 
-
 /**
  * @route   GET /api/communications/sessions/join-by-link/:sessionId
  * @access  Private
@@ -1326,17 +1533,32 @@ router.get('/sessions/join-by-link/:sessionId', async (req, res) => {
       $or: [{ sessionId }, { _id: sessionId.match(/^[a-f\d]{24}$/i) ? sessionId : null }],
       deletedAt: { $exists: false }
     }).populate('creator', 'firstname lastname speciality');
+    
     if (!session) return res.status(404).json({ success: false, message: 'Session introuvable', code: 'SESSION_NOT_FOUND' });
-    if (['ended', 'canceled'].includes(session.status)) return res.status(410).json({ success: false, message: 'Session terminee', code: 'SESSION_ENDED' });
+    if (['ended', 'canceled'].includes(session.status)) return res.status(410).json({ success: false, message: 'Session terminée', code: 'SESSION_ENDED' });
+    
     const isCreator = session.creator._id.toString() === req.user.id;
+    
     res.json({ success: true, data: { session: {
-      id: session._id, sessionId: session.sessionId, title: session.title,
-      description: session.description, sessionType: session.sessionType,
-      mediaType: session.mediaType, accessType: session.accessType, status: session.status,
-      creator: { id: session.creator._id, name: `${session.creator.firstname} ${session.creator.lastname}`, speciality: session.creator.speciality },
+      id: session._id,
+      sessionId: session.sessionId,
+      title: session.title,
+      description: session.description,
+      sessionType: session.sessionType,
+      mediaType: session.mediaType,
+      accessType: session.accessType,
+      status: session.status,
+      isPaused: session.status === 'paused',
+      creator: { 
+        id: session.creator._id, 
+        name: `${session.creator.firstname} ${session.creator.lastname}`, 
+        speciality: session.creator.speciality 
+      },
       currentParticipants: session.participants.filter(p => !p.leftAt).length,
-      maxParticipants: session.maxParticipants, scheduledStart: session.scheduledStart,
-      isLocked: session.isLocked, isCreator,
+      maxParticipants: session.maxParticipants,
+      scheduledStart: session.scheduledStart,
+      isLocked: session.isLocked,
+      isCreator,
       requiresCode: session.accessType === 'link_only' && !isCreator,
       requiresPassword: session.accessType === 'password_protected'
     }}, timestamp: new Date().toISOString() });
@@ -1353,19 +1575,34 @@ router.post('/sessions/verify-join-code/:sessionId', async (req, res) => {
   try {
     const { sessionId } = req.params;
     const { code } = req.body;
+    
     if (!code || !/^\d{6}$/.test(String(code).trim()))
       return res.status(400).json({ success: false, message: 'Code invalide (6 chiffres)', code: 'INVALID_CODE_FORMAT' });
+    
     const session = await CommunicationSession.findOne({
       $or: [{ sessionId }, { _id: sessionId.match(/^[a-f\d]{24}$/i) ? sessionId : null }],
       deletedAt: { $exists: false }
     });
+    
     if (!session) return res.status(404).json({ success: false, message: 'Session introuvable', code: 'SESSION_NOT_FOUND' });
-    if (['ended', 'canceled'].includes(session.status)) return res.status(410).json({ success: false, message: 'Session terminee', code: 'SESSION_ENDED' });
+    if (['ended', 'canceled'].includes(session.status)) return res.status(410).json({ success: false, message: 'Session terminée', code: 'SESSION_ENDED' });
     if (session.accessType !== 'link_only') return res.status(400).json({ success: false, message: 'Pas de code requis', code: 'NO_CODE_REQUIRED' });
-    if (session.isLocked) return res.status(403).json({ success: false, message: 'Salle verrouillee', code: 'SESSION_LOCKED' });
+    if (session.isLocked) return res.status(403).json({ success: false, message: 'Salle verrouillée', code: 'SESSION_LOCKED' });
     if (session.creator.toString() === req.user.id) return res.json({ success: true, verified: true });
+    
+    // Vérifier l'expiration du code
+    const lastActivity = session.updatedAt || session.createdAt;
+    if (Date.now() - new Date(lastActivity).getTime() > LINK_ONLY_MAX_AGE_MS) {
+      return res.status(410).json({ 
+        success: false, 
+        message: 'Le code d\'accès a expiré après 30 minutes d\'inactivité', 
+        code: 'LINK_CODE_EXPIRED' 
+      });
+    }
+    
     if (!session.joinCode || session.joinCode !== String(code).trim())
       return res.status(403).json({ success: false, message: 'Code incorrect', code: 'WRONG_CODE' });
+    
     res.json({ success: true, verified: true });
   } catch (error) {
     res.status(500).json({ success: false, message: 'Erreur serveur', code: 'SERVER_ERROR' });
@@ -1387,7 +1624,6 @@ router.post('/sessions/:sessionId/generate-invite', canManageSession, async (req
       return res.status(404).json({ success: false, message: 'Session non trouvée' });
     }
 
-    // Ajouter les emails invités (sans doublon)
     if (emails.length > 0) {
       const existingEmails = session.invitedParticipants.map(i => i.email);
       const users = await User.find({ email: { $in: emails } }).select('_id email');
@@ -1398,11 +1634,12 @@ router.post('/sessions/:sessionId/generate-invite', canManageSession, async (req
           const matchedUser = users.find(u => u.email === normalized);
           session.invitedParticipants.push({
             userId: matchedUser ? matchedUser._id : undefined,
-            email:  normalized,
+            email: normalized,
             status: 'pending'
           });
         }
       });
+      session.updatedAt = new Date();
       await session.save();
     }
 
@@ -1413,19 +1650,20 @@ router.post('/sessions/:sessionId/generate-invite', canManageSession, async (req
       message: "Lien d'invitation prêt",
       data: {
         inviteLink,
-        sessionId:    session.sessionId,
-        accessType:   session.accessType,
+        sessionId: session.sessionId,
+        accessType: session.accessType,
         invitedCount: session.invitedParticipants.length,
-        expiresAt:    session.scheduledEnd || null,
-        qrData:       inviteLink
+        expiresAt: session.scheduledEnd || null,
+        joinCode: session.joinCode || null,
+        qrData: inviteLink
       },
       timestamp: new Date().toISOString()
     });
   } catch (error) {
-    console.error('\u274c Erreur generate-invite:', error);
+    console.error('❌ Erreur generate-invite:', error);
     res.status(500).json({ success: false, message: 'Erreur serveur' });
   }
 });
 
   return router;
-}; // fin createCommunicationRouter
+};

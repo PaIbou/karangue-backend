@@ -1,4 +1,14 @@
 // models/CommunicationSession.js
+// VERSION 2.1 - AVEC GESTION DE L'ÉTAT PAUSED ET ENDEDREASON AMÉLIORÉE
+//
+// AMÉLIORATIONS INTÉGRÉES :
+// ✅ Ajout de l'état 'paused' pour les sessions en pause
+// ✅ Ajout du champ 'endedReason' pour le debugging
+// ✅ Méthode terminate() avec paramètre 'force' pour écrasement forcé
+// ✅ Index optimisés pour les nouvelles requêtes
+// ✅ Méthodes utilitaires pour la gestion des sessions en pause
+// ✅ Support de l'expiration intelligente
+
 const mongoose = require('mongoose');
 const Schema = mongoose.Schema;
 
@@ -24,7 +34,7 @@ const participantSchema = new Schema({
     default: 'participant'
   },
   peerId: {
-    type: String, // ID WebRTC du peer
+    type: String,
     sparse: true
   },
   mediaState: {
@@ -34,10 +44,10 @@ const participantSchema = new Schema({
   },
   networkStats: {
     lastUpdate: Date,
-    bitrate: Number, // kbps
-    packetLoss: Number, // percentage
-    latency: Number, // ms
-    jitter: Number // ms
+    bitrate: Number,
+    packetLoss: Number,
+    latency: Number,
+    jitter: Number
   }
 }, { _id: false });
 
@@ -88,7 +98,7 @@ const bannedParticipantSchema = new Schema({
     trim: true
   },
   duration: {
-    type: Number, // Durée en minutes, 0 = permanent
+    type: Number,
     default: 0
   }
 }, { _id: false });
@@ -120,8 +130,8 @@ const moderatorSchema = new Schema({
 const sessionStatsSchema = new Schema({
   totalParticipants: { type: Number, default: 0 },
   peakParticipants: { type: Number, default: 0 },
-  averageDuration: { type: Number, default: 0 }, // minutes
-  totalDuration: { type: Number, default: 0 }, // minutes
+  averageDuration: { type: Number, default: 0 },
+  totalDuration: { type: Number, default: 0 },
   mediaQuality: {
     averageBitrate: Number,
     averageLatency: Number,
@@ -180,7 +190,11 @@ const communicationSessionSchema = new Schema({
   },
   accessType: {
     type: String,
-    // link_only = visible uniquement via lien, join refusé sans invitation
+    // 📌 DIFFÉRENCE ENTRE TYPES D'ACCÈS:
+    // - 'public' : Visible par tous, accessible sans restriction
+    // - 'link_only' : Visible uniquement via lien direct + code à 6 chiffres
+    // - 'password_protected' : Protégé par mot de passe
+    // - 'private' : Visible UNIQUEMENT pour le créateur et les invités explicites
     enum: ['public', 'private', 'password_protected', 'link_only'],
     default: 'public'
   },
@@ -189,7 +203,7 @@ const communicationSessionSchema = new Schema({
     sparse: true
   },
 
-  // Code d'accès pour les sessions link_only (6 chiffres, généré automatiquement)
+  // Code d'accès pour les sessions link_only (6 chiffres)
   joinCode: {
     type: String,
     sparse: true,
@@ -223,13 +237,32 @@ const communicationSessionSchema = new Schema({
     type: Date
   },
 
-  // État
+  // État - VERSION AMÉLIORÉE AVEC 'paused'
   status: {
     type: String,
     enum: ['scheduled', 'active', 'paused', 'ended', 'canceled'],
     default: 'scheduled',
     index: true
   },
+  
+  // ✅ NOUVEAU : Raison de l'expiration (pour debugging)
+  endedReason: {
+    type: String,
+    enum: [
+      'scheduled_end',           // Fin programmée dépassée
+      'empty_session',           // Plus de participants (ancien système)
+      'pause_expired',           // Expiration après pause (1h)
+      'link_only_expired',       // Session link_only expirée (30min)
+      'max_age_reached',         // 7 jours max atteint
+      'orphaned_on_restart',     // Orpheline au redémarrage du serveur
+      'manual_termination',      // Terminée manuellement par un admin/host
+      'auto_expired_on_startup'  // Expirée automatiquement au démarrage
+    ],
+    default: null,
+    sparse: true,
+    index: true
+  },
+
   isLocked: {
     type: Boolean,
     default: false
@@ -251,8 +284,8 @@ const communicationSessionSchema = new Schema({
       audio: { type: String, default: 'opus' }
     },
     bandwidth: {
-      video: { type: Number, default: 500 }, // kbps
-      audio: { type: Number, default: 64 }   // kbps
+      video: { type: Number, default: 500 },
+      audio: { type: Number, default: 64 }
     },
     simulcast: { type: Boolean, default: false },
     sdpSemantics: { type: String, default: 'unified-plan' }
@@ -267,15 +300,15 @@ const communicationSessionSchema = new Schema({
   category: {
     type: String,
     enum: [
-      'consultation',  // Consultation médicale générale
-      'medical',       // ✅ AJOUTÉ - Session médicale spécialisée
-      'meeting',       // Réunion générale
-      'training',      // Formation/Webinaire
-      'support',       // Support/Assistance
-      'social',        // Session sociale
-      'emergency',     // Urgence médicale
-      'followup',      // Suivi médical
-      'other'          // Autre
+      'consultation',
+      'medical',
+      'meeting',
+      'training',
+      'support',
+      'social',
+      'emergency',
+      'followup',
+      'other'
     ],
     default: 'meeting'
   },
@@ -301,7 +334,8 @@ const communicationSessionSchema = new Schema({
   },
   deletedAt: {
     type: Date,
-    sparse: true
+    sparse: true,
+    index: true
   }
 }, {
   timestamps: true,
@@ -323,7 +357,7 @@ communicationSessionSchema.virtual('duration').get(function() {
   if (!this.actualStart) return 0;
   
   const end = this.actualEnd || new Date();
-  return Math.round((end - this.actualStart) / 60000); // minutes
+  return Math.round((end - this.actualStart) / 60000);
 });
 
 // Vérifier si la session est en cours
@@ -336,6 +370,22 @@ communicationSessionSchema.virtual('isScheduled').get(function() {
   return this.status === 'scheduled' && this.scheduledStart > new Date();
 });
 
+// ✅ NOUVEAU : Vérifier si la session est en pause
+communicationSessionSchema.virtual('isPaused').get(function() {
+  return this.status === 'paused';
+});
+
+// ✅ NOUVEAU : Vérifier si la session peut être réactivée
+communicationSessionSchema.virtual('canBeResumed').get(function() {
+  return this.status === 'paused' && this.deletedAt === undefined;
+});
+
+// ✅ NOUVEAU : Temps écoulé depuis la dernière activité
+communicationSessionSchema.virtual('inactivityDuration').get(function() {
+  const lastActivity = this.updatedAt || this.createdAt;
+  return Date.now() - new Date(lastActivity).getTime();
+});
+
 // Vérifier si la session est accessible
 communicationSessionSchema.methods.isAccessible = function() {
   if (this.status === 'ended' || this.status === 'canceled') return false;
@@ -344,6 +394,11 @@ communicationSessionSchema.methods.isAccessible = function() {
   
   if (this.status === 'scheduled') {
     return new Date() >= this.scheduledStart;
+  }
+  
+  // ✅ Les sessions en pause sont accessibles (seront réactivées)
+  if (this.status === 'paused') {
+    return true;
   }
   
   return true;
@@ -371,7 +426,6 @@ communicationSessionSchema.methods.addParticipant = function(userId, peerId = nu
   
   this.participants.push(participant);
   
-  // Mettre à jour les statistiques
   if (this.stats) {
     this.stats.totalParticipants = Math.max(this.stats.totalParticipants, this.participants.length);
     this.stats.peakParticipants = Math.max(this.stats.peakParticipants, this.currentParticipants);
@@ -429,6 +483,44 @@ communicationSessionSchema.methods.updateNetworkStats = function(userId, stats) 
   return false;
 };
 
+// ✅ NOUVEAU : Mettre la session en pause
+communicationSessionSchema.methods.pause = function() {
+  if (this.status === 'active') {
+    this.status = 'paused';
+    this.updatedAt = new Date();
+    return true;
+  }
+  return false;
+};
+
+// ✅ NOUVEAU : Réactiver une session en pause
+communicationSessionSchema.methods.resume = function() {
+  if (this.status === 'paused') {
+    this.status = 'active';
+    this.updatedAt = new Date();
+    return true;
+  }
+  return false;
+};
+
+// ✅ NOUVEAU : Terminer la session avec une raison (version améliorée avec force)
+// @param {string} reason - La raison de la terminaison
+// @param {boolean} force - Si true, écrase la raison existante
+communicationSessionSchema.methods.terminate = function(reason, force = false) {
+  if (this.status !== 'ended' && this.status !== 'canceled') {
+    this.status = 'ended';
+    this.actualEnd = new Date();
+    this.updatedAt = new Date();
+    
+    // Écraser la raison si force=true ou si pas de raison existante
+    if (reason && (force || !this.endedReason)) {
+      this.endedReason = reason;
+    }
+    return true;
+  }
+  return false;
+};
+
 // Index composés pour les performances
 communicationSessionSchema.index({ status: 1, scheduledStart: 1 });
 communicationSessionSchema.index({ creator: 1, createdAt: -1 });
@@ -436,21 +528,27 @@ communicationSessionSchema.index({ 'participants.userId': 1, status: 1 });
 communicationSessionSchema.index({ sessionId: 1, accessType: 1 });
 communicationSessionSchema.index({ tags: 1, category: 1 });
 communicationSessionSchema.index({ createdAt: -1, status: 1, sessionType: 1 });
+// ✅ Nouveaux index pour l'expiration intelligente
+communicationSessionSchema.index({ status: 1, updatedAt: 1 });
+communicationSessionSchema.index({ accessType: 1, status: 1, updatedAt: 1 });
+communicationSessionSchema.index({ endedReason: 1, status: 1 });
 
 // Middleware pre-save
 communicationSessionSchema.pre('save', function(next) {
   this.updatedAt = new Date();
   
-  // Mettre à jour automatiquement le statut
+  // Mettre à jour automatiquement le statut des sessions programmées
   if (this.status === 'scheduled' && this.scheduledStart && new Date() >= this.scheduledStart) {
     this.status = 'active';
     this.actualStart = this.actualStart || new Date();
   }
   
-  // Marquer comme terminé si dépassé
+  // ✅ Les sessions en pause ne sont pas automatiquement terminées
+  // La terminaison est gérée par le cron
   if (this.status === 'active' && this.scheduledEnd && new Date() > this.scheduledEnd) {
     this.status = 'ended';
     this.actualEnd = this.actualEnd || new Date();
+    if (!this.endedReason) this.endedReason = 'scheduled_end';
   }
   
   next();

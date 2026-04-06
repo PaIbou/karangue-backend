@@ -1,7 +1,23 @@
 // middleware/communicationMiddleware.js
+// VERSION 2.2 - AVEC GESTION DE L'ÉTAT PAUSED + EXPIRATION LINK_ONLY
+//
+// AMÉLIORATIONS INTÉGRÉES :
+// ✅ Gestion de l'état 'paused' pour les sessions en pause
+// ✅ Détection des sessions réactivées
+// ✅ endedReason pour le debugging
+// ✅ Grace period pour les reconnexions F5
+// ✅ Différenciation des types d'accès (link_only vs private)
+// ✅ Validation centralisée des codes link_only
+// ✅ Réactivation explicite des sessions
+// ✅ Vérification expiration link_only (30 min max)
+// ✅ Support des IDs MongoDB et sessionId personnalisés
+
 const jwt = require('jsonwebtoken');
 const CommunicationSession = require('../models/CommunicationSession');
 const User = require('../models/User');
+
+// Configuration des délais d'expiration pour link_only
+const LINK_ONLY_MAX_AGE_MS = 30 * 60 * 1000; // 30 minutes
 
 /**
  * Middleware d'authentification pour les communications
@@ -71,7 +87,7 @@ async function authenticateCommunication(req, res, next) {
  * Règles métier spécifiques aux communications
  */
 async function canCreateSession(req, res, next) {
-  const { sessionType, maxParticipants, isPublic } = req.body;
+  const { sessionType, maxParticipants } = req.body;
   
   // Vérifications communes
   if (!sessionType || !['one-to-one', 'group', 'conference'].includes(sessionType)) {
@@ -97,7 +113,6 @@ async function canCreateSession(req, res, next) {
       break;
       
     case 'medecin':
-      // Médecins: limitations raisonnables
       if (maxParticipants && maxParticipants > 50) {
         return res.status(403).json({ 
           success: false, 
@@ -108,7 +123,6 @@ async function canCreateSession(req, res, next) {
       break;
       
     case 'patient':
-      // Patients: limitations plus strictes
       if (sessionType !== 'one-to-one' && maxParticipants && maxParticipants > 10) {
         return res.status(403).json({ 
           success: false, 
@@ -129,7 +143,7 @@ async function canCreateSession(req, res, next) {
   // Vérifier la fréquence de création (anti-spam)
   const recentSessions = await CommunicationSession.countDocuments({
     creator: req.user.id,
-    createdAt: { $gte: new Date(Date.now() - 86400000) } // 24h
+    createdAt: { $gte: new Date(Date.now() - 86400000) }
   });
 
   if (recentSessions >= 50) {
@@ -145,12 +159,20 @@ async function canCreateSession(req, res, next) {
 
 /**
  * Vérifie si l'utilisateur peut rejoindre une session
+ * ✅ Version complète avec gestion de l'état 'paused' et expiration link_only
  */
 async function canJoinSession(req, res, next) {
   const { sessionId } = req.params;
   
   try {
-    const session = await CommunicationSession.findById(sessionId);
+    // Support à la fois l'ID MongoDB et le sessionId personnalisé
+    const session = await CommunicationSession.findOne({
+      $or: [
+        { _id: sessionId.match(/^[a-f\d]{24}$/i) ? sessionId : null },
+        { sessionId: sessionId }
+      ],
+      deletedAt: { $exists: false }
+    });
     
     if (!session) {
       return res.status(404).json({ 
@@ -160,14 +182,25 @@ async function canJoinSession(req, res, next) {
       });
     }
 
-    // Vérifier l'état de la session
+    // ✅ Gestion des différents états
     if (session.status === 'ended') {
-      return res.status(403).json({ 
+      return res.status(410).json({ 
         success: false, 
         message: 'Session terminée', 
         code: 'COMM_SESSION_ENDED' 
       });
     }
+
+    if (session.status === 'canceled') {
+      return res.status(403).json({ 
+        success: false, 
+        message: 'Session annulée', 
+        code: 'COMM_SESSION_CANCELED' 
+      });
+    }
+
+    // ✅ Flag pour indiquer si la session était en pause
+    const sessionWasPaused = session.status === 'paused';
 
     if (session.status === 'scheduled' && new Date() < session.scheduledStart) {
       return res.status(403).json({ 
@@ -177,11 +210,10 @@ async function canJoinSession(req, res, next) {
       });
     }
 
-    // Vérifier les restrictions d'accès
+    // Vérifier les restrictions d'accès pour les sessions privées
     if (session.accessType === 'private') {
-      // Sessions privées: seulement les invités peuvent rejoindre
       const isInvited = session.invitedParticipants.some(
-        invite => invite.userId.toString() === req.user.id
+        invite => invite.userId && invite.userId.toString() === req.user.id
       );
       
       if (!isInvited && session.creator.toString() !== req.user.id) {
@@ -193,7 +225,21 @@ async function canJoinSession(req, res, next) {
       }
     }
 
-    // Verifier la capacite - participants ACTIFS seulement (pas ceux qui sont partis)
+    // ✅ NOUVEAU : Vérifier si la session link_only n'a pas expiré (30 min max)
+    if (session.accessType === 'link_only' && session.status !== 'paused') {
+      const lastActivity = session.updatedAt || session.createdAt;
+      const isCreator = session.creator.toString() === req.user.id;
+      
+      if (Date.now() - new Date(lastActivity).getTime() > LINK_ONLY_MAX_AGE_MS && !isCreator) {
+        return res.status(410).json({ 
+          success: false, 
+          message: 'Le code d\'accès a expiré après 30 minutes d\'inactivité', 
+          code: 'COMM_LINK_CODE_EXPIRED' 
+        });
+      }
+    }
+
+    // Vérifier la capacité
     const activeCount = session.participants.filter(p => !p.leftAt).length;
     if (activeCount >= session.maxParticipants) {
       return res.status(403).json({ 
@@ -216,8 +262,11 @@ async function canJoinSession(req, res, next) {
       });
     }
 
-    // Stocker la session dans la requête pour réutilisation
+    // Stocker les informations pour la route
     req.communicationSession = session;
+    req.sessionWasPaused = sessionWasPaused;
+    req.isLinkOnlySession = session.accessType === 'link_only';
+    
     next();
   } catch (error) {
     console.error('❌ Erreur vérification session:', error);
@@ -243,6 +292,14 @@ async function canManageSession(req, res, next) {
         success: false, 
         message: 'Session non trouvée', 
         code: 'COMM_SESSION_NOT_FOUND' 
+      });
+    }
+
+    if (session.status === 'ended' || session.status === 'canceled') {
+      return res.status(403).json({ 
+        success: false, 
+        message: 'Session déjà terminée, impossible de la gérer', 
+        code: 'COMM_SESSION_ALREADY_ENDED' 
       });
     }
 
@@ -365,7 +422,6 @@ function validateSessionParams(req, res, next) {
       });
     }
     
-    // Ne pas permettre de programmer dans le passé
     if (scheduledDate < new Date()) {
       return res.status(400).json({ 
         success: false, 
@@ -399,11 +455,121 @@ function logCommunication(req, res, next) {
   next();
 }
 
+/**
+ * ✅ Middleware pour vérifier si une session link_only est toujours valide
+ * Vérifie que le code d'accès n'a pas expiré
+ */
+async function validateLinkOnlySession(req, res, next) {
+  const { sessionId } = req.params;
+  const { code } = req.body;
+  
+  try {
+    const session = await CommunicationSession.findOne({
+      $or: [
+        { sessionId: sessionId },
+        { _id: sessionId.match(/^[a-f\d]{24}$/i) ? sessionId : null }
+      ],
+      accessType: 'link_only',
+      deletedAt: { $exists: false }
+    });
+    
+    if (!session) {
+      return res.status(404).json({ 
+        success: false, 
+        message: 'Session non trouvée', 
+        code: 'COMM_SESSION_NOT_FOUND' 
+      });
+    }
+    
+    if (session.status === 'ended') {
+      return res.status(410).json({ 
+        success: false, 
+        message: 'Session expirée', 
+        code: 'COMM_SESSION_EXPIRED' 
+      });
+    }
+    
+    // Flag si la session était en pause
+    const sessionWasPaused = session.status === 'paused';
+    
+    // Vérifier le code si l'utilisateur n'est pas le créateur
+    if (session.creator.toString() !== req.user.id) {
+      if (!code || code !== session.joinCode) {
+        return res.status(403).json({ 
+          success: false, 
+          message: 'Code d\'accès invalide', 
+          code: 'COMM_INVALID_CODE' 
+        });
+      }
+    }
+    
+    req.communicationSession = session;
+    req.sessionWasPaused = sessionWasPaused;
+    next();
+  } catch (error) {
+    console.error('❌ Erreur validation link_only:', error);
+    res.status(500).json({ 
+      success: false, 
+      message: 'Erreur serveur', 
+      code: 'COMM_SERVER_ERROR' 
+    });
+  }
+}
+
+/**
+ * ✅ Middleware pour vérifier si une session peut être réactivée
+ */
+async function canResumeSession(req, res, next) {
+  const { sessionId } = req.params;
+  
+  try {
+    const session = await CommunicationSession.findById(sessionId);
+    
+    if (!session) {
+      return res.status(404).json({ 
+        success: false, 
+        message: 'Session non trouvée', 
+        code: 'COMM_SESSION_NOT_FOUND' 
+      });
+    }
+    
+    // Seules les sessions en pause peuvent être réactivées
+    if (session.status !== 'paused') {
+      return res.status(400).json({ 
+        success: false, 
+        message: 'Seules les sessions en pause peuvent être réactivées', 
+        code: 'COMM_CANNOT_RESUME' 
+      });
+    }
+    
+    // Vérifier les droits (créateur ou admin)
+    if (session.creator.toString() !== req.user.id && req.user.userType !== 'admin') {
+      return res.status(403).json({ 
+        success: false, 
+        message: 'Seul le créateur peut réactiver la session', 
+        code: 'COMM_RESUME_UNAUTHORIZED' 
+      });
+    }
+    
+    req.communicationSession = session;
+    next();
+  } catch (error) {
+    console.error('❌ Erreur vérification réactivation:', error);
+    res.status(500).json({ 
+      success: false, 
+      message: 'Erreur serveur', 
+      code: 'COMM_SERVER_ERROR' 
+    });
+  }
+}
+
 module.exports = {
   authenticateCommunication,
   canCreateSession,
   canJoinSession,
   canManageSession,
   validateSessionParams,
-  logCommunication
+  logCommunication,
+  validateLinkOnlySession,
+  canResumeSession
 };

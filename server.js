@@ -1,4 +1,13 @@
-// server.js - VERSION 3.2.1 CORRIGÉE - COMPATIBILITÉ FRONTEND/BACKEND
+// server.js - VERSION 3.3.0 - EXPIRATION INTELLIGENTE DES SESSIONS
+// 
+// AMÉLIORATIONS INTÉGRÉES :
+// ✅ Grace period de 30s pour les rechargements de page (F5)
+// ✅ Système à deux niveaux : active → paused → ended
+// ✅ Délais différenciés selon le type de session (link_only plus agressif)
+// ✅ Expiration des sessions trop vieilles (7 jours max)
+// ✅ endedReason pour le debugging
+// ✅ Notifications spécifiques pour l'expiration des codes link_only
+
 const express = require('express');
 const mongoose = require('mongoose');
 const dotenv = require('dotenv');
@@ -185,6 +194,29 @@ async function initializeCommunicationModule() {
   console.log('🔧 Initialisation du module de communication...');
   
   try {
+    const now = new Date();
+    
+    // Nettoyer les sessions orphelines au démarrage
+    const orphanedResult = await CommunicationSession.updateMany(
+      { 
+        status: 'active', 
+        'participants.leftAt': { $exists: false },
+        updatedAt: { $lt: new Date(now - 60 * 60 * 1000) } // 1h sans mise à jour
+      },
+      { 
+        $set: { 
+          status: 'ended', 
+          actualEnd: now, 
+          updatedAt: now,
+          endedReason: 'orphaned_on_restart'
+        } 
+      }
+    );
+    
+    if (orphanedResult.modifiedCount > 0) {
+      console.log(`🧹 ${orphanedResult.modifiedCount} sessions orphelines terminées au démarrage`);
+    }
+    
     // Nettoyer les sessions obsolètes
     const deleted = await CommunicationSession.deleteMany({
       $or: [
@@ -226,62 +258,131 @@ function broadcastSessionEvent(eventName, data) {
 module.exports.broadcastSessionEvent = broadcastSessionEvent;
 
 // ===================================================================
-// ✅ AUTO-EXPIRY CRON — Expire les sessions inactives toutes les 2 min
-// Une session expire si :
-//   1. scheduledEnd est dépassé (+ 15 min de grâce)
-//   2. Active mais vide depuis > 30 min sans aucun participant actif
+// ✅ AUTO-EXPIRY CRON — VERSION OPTIMISÉE (active → paused → ended)
 // ===================================================================
+
+// Constantes d'expiration
+const RECONNECT_GRACE_MS = 30 * 1000;        // 30s - pour F5/refresh
+const SCHEDULED_GRACE_MS = 15 * 60 * 1000;   // 15 min - après scheduledEnd
+const PAUSE_DELAY_MS = 10 * 60 * 1000;       // 10 min - avant mise en pause
+const LINK_ONLY_EXPIRE_MS = 30 * 60 * 1000;  // 30 min - pour sessions link_only
+const GENERAL_EXPIRE_MS = 60 * 60 * 1000;    // 1h - pour autres sessions
+const MAX_SESSION_AGE = 7 * 24 * 60 * 60 * 1000; // 7 jours - sécurité absolue
+
+// Map pour les timers de grace period
+const disconnectTimers = new Map();
+
 const CommSession = require('./models/CommunicationSession');
+
+async function expireSession(session, reason, additionalData = {}) {
+  await CommSession.findByIdAndUpdate(session._id, {
+    status: 'ended',
+    actualEnd: new Date(),
+    updatedAt: new Date(),
+    endedReason: reason
+  });
+  
+  const payload = { 
+    sessionId: session.sessionId, 
+    title: session.title, 
+    reason,
+    ...additionalData
+  };
+  communicationNamespace.emit('session:ended', payload);
+  communicationNamespace.to(session.sessionId).emit('session:ended', payload);
+  
+  // Notification spécifique pour les sessions link_only expirées
+  if (reason === 'link_only_expired') {
+    communicationNamespace.emit('session:link-code-expired', {
+      sessionId: session.sessionId,
+      title: session.title,
+      message: 'Le code d\'accès a expiré après 30 minutes d\'inactivité'
+    });
+  }
+  
+  console.log(`⏰ Session expirée (${reason}): "${session.title}"`);
+}
 
 async function autoExpireSessions() {
   try {
     const now = new Date();
-    const GRACE_MS   = 15 * 60 * 1000;  // 15 min de grâce après scheduledEnd
-    const EMPTY_MS   = 30 * 60 * 1000;  // 30 min vide → expirée
 
-    // 1. Sessions avec scheduledEnd dépassé + grace
-    const expiredByTime = await CommSession.find({
-      status:       { $in: ['scheduled', 'active'] },
-      scheduledEnd: { $lt: new Date(now - GRACE_MS) },
-      deletedAt:    { $exists: false }
+    // 1. Sessions avec scheduledEnd dépassé
+    const expiredBySchedule = await CommSession.find({
+      status: { $in: ['scheduled', 'active', 'paused'] },
+      scheduledEnd: { $lt: new Date(now - SCHEDULED_GRACE_MS) },
+      deletedAt: { $exists: false }
     }).lean();
 
-    for (const s of expiredByTime) {
-      await CommSession.findByIdAndUpdate(s._id, {
-        status:    'ended',
-        actualEnd: s.actualEnd || s.scheduledEnd,
-        updatedAt: now
-      });
-      // ✅ Double �mission : broadcast global + room sp�cifique (participants dans la salle)
-      const payload = { sessionId: s.sessionId, title: s.title, reason: 'scheduled_end' };
-      communicationNamespace.emit('session:ended', payload);
-      communicationNamespace.to(s.sessionId).emit('session:ended', payload);
-      console.log(`⏰ Session expir�e (scheduledEnd d�pass�): "${s.title}"`);
+    for (const s of expiredBySchedule) {
+      await expireSession(s, 'scheduled_end');
     }
 
-    // 2. Sessions actives sans participants depuis > EMPTY_MS
-    const cutoff = new Date(now - EMPTY_MS);
-    const empty = await CommSession.find({
-      status:    'active',
+    // 2. Sessions actives sans participants → mise en PAUSE
+    const pauseCutoff = new Date(now - PAUSE_DELAY_MS);
+    const toPause = await CommSession.find({
+      status: 'active',
       deletedAt: { $exists: false },
-      updatedAt: { $lt: cutoff }
+      updatedAt: { $lt: pauseCutoff }
     }).lean();
 
-    for (const s of empty) {
-      const active = (s.participants || []).filter(p => !p.leftAt).length;
-      if (active === 0) {
+    for (const s of toPause) {
+      const activeCount = (s.participants || []).filter(p => !p.leftAt).length;
+      if (activeCount === 0) {
         await CommSession.findByIdAndUpdate(s._id, {
-          status:    'ended',
-          actualEnd: now,
+          status: 'paused',
           updatedAt: now
         });
-        // ✅ Double �mission : broadcast global + room sp�cifique
-        const payload2 = { sessionId: s.sessionId, title: s.title, reason: 'empty_session' };
-        communicationNamespace.emit('session:ended', payload2);
-        communicationNamespace.to(s.sessionId).emit('session:ended', payload2);
-        console.log(`⏰ Session expir�e (vide depuis 30 min): "${s.title}"`);
+        
+        communicationNamespace.emit('session:paused', {
+          sessionId: s.sessionId,
+          title: s.title,
+          message: 'Session mise en pause - rejoignable pendant encore 1 heure',
+          canResume: true
+        });
+        
+        console.log(`⏸️ Session mise en pause: "${s.title}"`);
       }
     }
+
+    // 3a. Sessions link_only en pause → expiration rapide (30 min)
+    const linkOnlyCutoff = new Date(now - LINK_ONLY_EXPIRE_MS);
+    const expiredLinkOnly = await CommSession.find({
+      accessType: 'link_only',
+      status: 'paused',
+      deletedAt: { $exists: false },
+      updatedAt: { $lt: linkOnlyCutoff }
+    }).lean();
+
+    for (const s of expiredLinkOnly) {
+      await expireSession(s, 'link_only_expired');
+    }
+
+    // 3b. Autres sessions en pause → expiration lente (1h)
+    const generalCutoff = new Date(now - GENERAL_EXPIRE_MS);
+    const expiredGeneral = await CommSession.find({
+      accessType: { $ne: 'link_only' },
+      status: 'paused',
+      deletedAt: { $exists: false },
+      updatedAt: { $lt: generalCutoff }
+    }).lean();
+
+    for (const s of expiredGeneral) {
+      await expireSession(s, 'pause_expired');
+    }
+
+    // 4. Sécurité : sessions trop vieilles (7 jours max)
+    const oldCutoff = new Date(now - MAX_SESSION_AGE);
+    const tooOld = await CommSession.find({
+      status: { $in: ['scheduled', 'active', 'paused'] },
+      deletedAt: { $exists: false },
+      createdAt: { $lt: oldCutoff }
+    }).lean();
+
+    for (const s of tooOld) {
+      await expireSession(s, 'max_age_reached');
+    }
+
   } catch (err) {
     console.error('❌ Erreur auto-expiry:', err.message);
   }
@@ -291,7 +392,14 @@ async function autoExpireSessions() {
 setTimeout(() => {
   setInterval(autoExpireSessions, 2 * 60 * 1000);
   console.log('✅ Auto-expiry sessions activé (toutes les 2 min)');
+  console.log('   📋 Configuration:');
+  console.log('      - Grace period F5: 30s');
+  console.log('      - Pause après: 10min sans participants');
+  console.log('      - Expiration link_only: 30min en pause');
+  console.log('      - Expiration générale: 1h en pause');
+  console.log('      - Expiration max absolue: 7 jours');
 }, 5000);
+
 // ===================================================================
 // =====================================================
 
@@ -308,13 +416,24 @@ communicationNamespace.on('connection', (socket) => {
       userId, 
       userName,
       userRole,
-      mediaState: mediaState || { audio: true, video: true, screenShare: false }
+      mediaState: mediaState || { audio: true, video: true, screenShare: false },
+      joinedAt: Date.now()
     };
     
     // Rejoindre la room
     socket.join(sessionId);
     
     try {
+      // Si la session était en pause, la réactiver
+      const session = await CommSession.findOne({ sessionId });
+      if (session && session.status === 'paused') {
+        await CommSession.findByIdAndUpdate(session._id, {
+          status: 'active',
+          updatedAt: new Date()
+        });
+        console.log(`▶️ Session réactivée: "${session.title}"`);
+      }
+      
       // Récupérer tous les sockets dans cette session
       const socketsInRoom = await communicationNamespace.in(sessionId).fetchSockets();
       
@@ -351,6 +470,17 @@ communicationNamespace.on('connection', (socket) => {
         timestamp: new Date().toISOString() 
       });
       
+      // ✅ Annuler la grace period si le participant se reconnecte rapidement
+      // (cas du rechargement de page : le nouveau socket arrive dans les 30s)
+      for (const [oldSocketId, entry] of disconnectTimers.entries()) {
+        if (entry.userId === userId && entry.sessionId === sessionId) {
+          clearTimeout(entry.timer);
+          disconnectTimers.delete(oldSocketId);
+          console.log(`✅ Grace period annulée : ${userName} est revenu dans les 30s`);
+          break;
+        }
+      }
+
       console.log(`✅ ${userName} a rejoint. Total: ${socketsInRoom.length} participant(s)`);
     } catch (error) {
       console.error('❌ Erreur lors de la récupération des participants:', error);
@@ -596,22 +726,63 @@ communicationNamespace.on('connection', (socket) => {
     communicationNamespace.sockets.get(targetSocketId)?.leave(waitingRoom);
   });
 
-  // ✅ GESTIONNAIRE POUR LA DÉCONNEXION
+  // ✅ GESTIONNAIRE DE DÉCONNEXION AVEC GRACE PERIOD
+  //
+  // Scénario 1 — Clic "Quitter" : 'leave-session' déjà traité → socket.data vide → rien à faire
+  // Scénario 2 — Rechargement de page (F5) : on attend 30s avant de marquer leftAt
+  // Scénario 3 — Perte réseau / crash : identique au scénario 2
+  // =========================================================
   socket.on('disconnect', () => {
-    console.log(`📞 Déconnexion du namespace /communications: ${socket.id}`);
-    
+    console.log(`📞 Déconnexion /communications: ${socket.id}`);
+
     const { sessionId, userId, userName } = socket.data || {};
-    
-    if (sessionId) {
-      // Notifier les autres participants
-      socket.to(sessionId).emit('user-left', { 
-        peerId: socket.id,
-        userId,
-        userName,
-        reason: 'disconnected',
-        timestamp: new Date().toISOString() 
-      });
-    }
+
+    // Si pas de données (leave-session déjà traité), rien à faire
+    if (!sessionId || !userId) return;
+
+    // Notifier immédiatement les autres (WebRTC a besoin de savoir vite)
+    socket.to(sessionId).emit('user-left', {
+      peerId: socket.id,
+      userId,
+      userName,
+      reason: 'disconnected',
+      mayReconnect: true,
+      timestamp: new Date().toISOString()
+    });
+
+    // Démarrer la grace period : 30s pour un rechargement de page
+    const timer = setTimeout(async () => {
+      disconnectTimers.delete(socket.id);
+      try {
+        const session = await CommSession.findOne({
+          sessionId,
+          deletedAt: { $exists: false }
+        });
+        if (!session) return;
+
+        // Marquer le participant comme parti
+        const participant = session.participants.find(
+          p => p.userId.toString() === userId && !p.leftAt
+        );
+        if (participant) {
+          participant.leftAt = new Date();
+          await session.save();
+          console.log(`✅ ${userName} marqué leftAt après grace period`);
+        }
+
+        // La session sera mise en pause par le cron si vide
+        const activeCount = session.participants.filter(p => !p.leftAt).length;
+        if (activeCount === 0 && session.status === 'active') {
+          console.log(`⏸️ Session "${session.title}" vide - sera mise en pause dans ${PAUSE_DELAY_MS / 60000} min`);
+        }
+      } catch (err) {
+        console.error('❌ Erreur nettoyage déconnexion:', err.message);
+      }
+    }, RECONNECT_GRACE_MS);
+
+    // Stocker le timer pour l'annuler si le participant revient
+    disconnectTimers.set(socket.id, { timer, sessionId, userId, userName });
+    console.log(`⏳ Grace period ${RECONNECT_GRACE_MS / 1000}s pour ${userName} (session: ${sessionId})`);
   });
 });
 
@@ -1824,6 +1995,10 @@ app.get('/api/health', async (req, res) => {
           endedSessions: await CommunicationSession.countDocuments({ 
             status: 'ended',
             deletedAt: { $exists: false }
+          }),
+          pausedSessions: await CommunicationSession.countDocuments({ 
+            status: 'paused',
+            deletedAt: { $exists: false }
           })
         }
       },
@@ -1855,7 +2030,8 @@ app.get('/api/health', async (req, res) => {
           webRTC: '✅ Intégration WebRTC',
           scalability: '✅ Architecture scalable',
           isolation: '✅ Module isolé et indépendant',
-          dedicatedNamespace: '✅ Namespace /communications dédié'
+          dedicatedNamespace: '✅ Namespace /communications dédié',
+          smartExpiration: '✅ Expiration intelligente (active → paused → ended)'
         }
       },
       
@@ -1909,7 +2085,7 @@ app.get('/api/communications/test', async (req, res) => {
     res.json({
       success: true,
       message: '✅ Module de communication temps réel opérationnel !',
-      version: '1.1.0',
+      version: '3.3.0',
       timestamp: new Date().toISOString(),
       namespaces: {
         main: '/ - Fonctionnalités principales',
@@ -1962,6 +2138,13 @@ app.get('/api/communications/test', async (req, res) => {
         accessControl: true,
         statistics: true,
         scheduling: true,
+        smartExpiration: {
+          gracePeriod: '30s pour F5',
+          pauseAfter: '10min sans participants',
+          linkOnlyExpiry: '30min en pause',
+          generalExpiry: '1h en pause',
+          maxAge: '7 jours'
+        },
         recording: 'planned',
         transcription: 'planned',
         externalIntegrations: 'planned'
@@ -1970,6 +2153,10 @@ app.get('/api/communications/test', async (req, res) => {
         totalSessions: await CommunicationSession.countDocuments({ deletedAt: { $exists: false } }),
         activeSessions: await CommunicationSession.countDocuments({ 
           status: 'active',
+          deletedAt: { $exists: false }
+        }),
+        pausedSessions: await CommunicationSession.countDocuments({ 
+          status: 'paused',
           deletedAt: { $exists: false }
         }),
         connectedUsers: connectedUsers.size,
@@ -2154,7 +2341,8 @@ app.get('/api/webrtc/status', (req, res) => {
       groupChat: true,
       moderationTools: true,
       sessionScheduling: true,
-      dedicatedNamespace: true
+      dedicatedNamespace: true,
+      smartExpiration: true
     }
   });
 });
@@ -2273,8 +2461,8 @@ async function resetAdmin() {
 
 app.get('/', (req, res) => {
   res.json({ 
-    message: '🚀 API Karangue 3.2.1 - Système médical complet avec namespace communication dédié - COMPATIBILITÉ FRONTEND CORRIGÉE',
-    version: '3.2.1',
+    message: '🚀 API Karangue 3.3.0 - Système médical complet avec expiration intelligente des sessions',
+    version: '3.3.0',
     status: 'online',
     timestamp: new Date().toISOString(),
     connectedUsers: connectedUsers.size,
@@ -2326,7 +2514,8 @@ app.get('/', (req, res) => {
         groupChat: '✅ Chat intégré aux sessions (COMPATIBLE)',
         moderationTools: '✅ Outils de modération avancés',
         sessionScheduling: '✅ Sessions programmées',
-        accessControl: '✅ Contrôle d\'accès granulaire'
+        accessControl: '✅ Contrôle d\'accès granulaire',
+        smartExpiration: '✅ Expiration intelligente (30s grace / 10min pause / 1h max)'
       }
     },
     
@@ -2539,7 +2728,7 @@ app.use((err, req, res, next) => {
 server.listen(port, () => {
   console.log(`
 ============================================================
-🚀 KARANGUE MEDICAL API v3.2.1
+🚀 KARANGUE MEDICAL API v3.3.0 - EXPIRATION INTELLIGENTE
 ============================================================
 📡 Port: ${port}
 🌐 Environnement: ${process.env.NODE_ENV || 'development'}
@@ -2547,7 +2736,23 @@ server.listen(port, () => {
 ⏰ Démarrage: ${new Date().toLocaleString()}
 ============================================================
 
-🎯 NOUVEAU NAMESPACE DÉDIÉ : /communications
+🎯 NOUVEAUTÉS V3.3.0 :
+   🔄 Grace period de 30s pour les rechargements de page (F5)
+   ⏸️  Système à deux niveaux : active → paused → ended
+   🔗 Délais différenciés selon le type de session
+   ⚡ Expiration link_only : 30 min (plus agressif)
+   🏥 Expiration générale : 1h en pause
+   ⚰️ Expiration max absolue : 7 jours
+   📊 endedReason pour le debugging
+
+📊 CONFIGURATION EXPIRATION :
+   ⏱️  Grace period F5: 30s
+   ⏸️  Pause après: 10min sans participants
+   🔗 Expiration link_only: 30min en pause
+   🏥 Expiration générale: 1h en pause
+   ⚰️ Expiration max: 7 jours
+
+🎯 NAMESPACE DÉDIÉ : /communications
    🔗 Many-to-many communications optimisées
    📹 Appels vidéo/audio multi-participants
    🖥️  Partage d'écran
@@ -2583,6 +2788,7 @@ server.listen(port, () => {
    - Chat fonctionnel entre tous les utilisateurs
    - Architecture scalable
    - Suivi temps réel du statut des médecins
+   - Expiration intelligente des sessions
 ============================================================
   `);
 });
