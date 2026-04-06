@@ -1,15 +1,13 @@
 // routes/communications.js
-// VERSION 3.1 - AVEC GESTION DE L'EXPIRATION INTELLIGENTE ET PAUSE IMMÉDIATE
+// VERSION 3.2 - TERMINAISON IMMÉDIATE DES SESSIONS VIDES
 //
 // AMÉLIORATIONS INTÉGRÉES :
-// ✅ Gestion de l'état 'paused' pour les sessions en pause
+// ✅ Terminaison immédiate quand tous les participants quittent
+// ✅ Gestion de l'état 'paused' pour les cas anormaux (F5, perte réseau)
 // ✅ Réactivation automatique des sessions en pause
-// ✅ Pause immédiate quand dernier participant quitte
 // ✅ Support des codes link_only avec expiration
 // ✅ Nouvelles routes pour gérer les sessions créées
 // ✅ Regénération des codes d'accès
-// ✅ Événements Socket.io pour la synchronisation temps réel
-// ✅ Diffusion de l'événement 'session:paused' immédiat
 
 const express = require('express');
 const CommunicationSession = require('../models/CommunicationSession');
@@ -86,7 +84,6 @@ router.post('/sessions', validateSessionParams, canCreateSession, async (req, re
       invitedEmails = []
     } = req.body;
 
-    // Créer la session
     const session = new CommunicationSession({
       title,
       description,
@@ -112,7 +109,6 @@ router.post('/sessions', validateSessionParams, canCreateSession, async (req, re
       }]
     });
 
-    // Gérer les invitations par email
     if (invitedEmails && invitedEmails.length > 0) {
       const invitedUsers = await User.find({ email: { $in: invitedEmails } })
         .select('_id email');
@@ -563,7 +559,6 @@ router.post('/sessions/:sessionId/regenerate-code', async (req, res) => {
     session.updatedAt = new Date();
     await session.save();
     
-    // Diffuser l'événement de mise à jour du code
     if (broadcastSessionEvent) {
       broadcastSessionEvent('session:code-regenerated', {
         sessionId: session.sessionId,
@@ -714,7 +709,7 @@ router.post('/sessions/:sessionId/join', canJoinSession, async (req, res) => {
       }
     }
     
-    // ✅ Si la session était en pause, la réactiver
+    // Si la session était en pause, la réactiver
     let reactivated = false;
     if (session.status === 'paused') {
       session.resume();
@@ -758,7 +753,6 @@ router.post('/sessions/:sessionId/join', canJoinSession, async (req, res) => {
     
     await session.save();
     
-    // 🔥 DIFFUSER L'ÉVÉNEMENT
     if (broadcastSessionEvent) {
       broadcastSessionEvent('session:participant-count-updated', {
         sessionId: session.sessionId,
@@ -851,7 +845,7 @@ router.post('/sessions/:sessionId/leave', async (req, res) => {
     session.removeParticipant(req.user.id);
     session.updatedAt = new Date();
     
-    // Si c'est le créateur qui quitte, désigner un nouveau host ou terminer la session
+    // Si c'est le créateur qui quitte, désigner un nouveau host
     if (session.creator.toString() === req.user.id && session.currentParticipants > 0) {
       const nextHost = session.getActiveParticipants().find(p => p.userId.toString() !== req.user.id);
       if (nextHost) {
@@ -860,28 +854,27 @@ router.post('/sessions/:sessionId/leave', async (req, res) => {
       }
     }
     
-    // ✅ AMÉLIORATION : Pause immédiate si plus de participants
-    let wasPaused = false;
-    if (session.currentParticipants === 0 && session.status === 'active') {
-      session.pause();
-      wasPaused = true;
-      console.log(`⏸️ Session "${session.title}" mise en pause immédiatement (plus de participants)`);
+    // ✅ CORRECTION : Si plus de participants, TERMINER IMMÉDIATEMENT
+    let wasEnded = false;
+    if (session.currentParticipants === 0) {
+      session.status = 'ended';
+      session.actualEnd = new Date();
+      session.endedReason = 'all_participants_left';
+      wasEnded = true;
+      console.log(`✅ Session "${session.title}" terminée immédiatement (plus de participants)`);
       
-      // Diffuser l'événement pour informer les clients
       if (broadcastSessionEvent) {
-        broadcastSessionEvent('session:paused', {
+        broadcastSessionEvent('session:ended', {
           sessionId: session.sessionId,
           title: session.title,
-          message: 'Session mise en pause - rejoignable pendant 1 heure',
-          canResume: true,
-          expiresIn: PAUSE_DELAY_MS
+          reason: 'all_participants_left'
         });
       }
     }
     
     await session.save();
     
-    if (broadcastSessionEvent) {
+    if (broadcastSessionEvent && !wasEnded) {
       broadcastSessionEvent('session:participant-count-updated', {
         sessionId: session.sessionId,
         currentParticipants: session.currentParticipants,
@@ -891,13 +884,13 @@ router.post('/sessions/:sessionId/leave', async (req, res) => {
     
     res.json({
       success: true,
-      message: wasPaused ? 'Session quittée et mise en pause' : 'Session quittée avec succès',
+      message: wasEnded ? 'Session terminée (plus de participants)' : 'Session quittée avec succès',
       data: {
         sessionId: session.sessionId,
         currentParticipants: session.currentParticipants,
         status: session.status,
-        wasPaused,
-        wasAlone
+        wasAlone,
+        wasEnded
       },
       timestamp: new Date().toISOString()
     });
