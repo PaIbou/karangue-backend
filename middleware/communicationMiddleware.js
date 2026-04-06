@@ -1,5 +1,5 @@
 // middleware/communicationMiddleware.js
-// VERSION 2.2 - AVEC GESTION DE L'ÉTAT PAUSED + EXPIRATION LINK_ONLY
+// VERSION 2.3 - CORRECTION INVITATIONS PAR EMAIL POUR SESSIONS PRIVÉES
 //
 // AMÉLIORATIONS INTÉGRÉES :
 // ✅ Gestion de l'état 'paused' pour les sessions en pause
@@ -11,6 +11,7 @@
 // ✅ Réactivation explicite des sessions
 // ✅ Vérification expiration link_only (30 min max)
 // ✅ Support des IDs MongoDB et sessionId personnalisés
+// ✅ CORRECTION : Vérification des invitations par email pour sessions privées
 
 const jwt = require('jsonwebtoken');
 const CommunicationSession = require('../models/CommunicationSession');
@@ -160,6 +161,7 @@ async function canCreateSession(req, res, next) {
 /**
  * Vérifie si l'utilisateur peut rejoindre une session
  * ✅ Version complète avec gestion de l'état 'paused' et expiration link_only
+ * ✅ CORRECTION : Vérification des invitations par email pour sessions privées
  */
 async function canJoinSession(req, res, next) {
   const { sessionId } = req.params;
@@ -210,13 +212,20 @@ async function canJoinSession(req, res, next) {
       });
     }
 
-    // Vérifier les restrictions d'accès pour les sessions privées
+    // ✅ CORRECTION : Vérifier les restrictions d'accès pour les sessions privées
+    // Maintenant vérifie aussi par email (pour les invitations par email)
     if (session.accessType === 'private') {
       const isInvited = session.invitedParticipants.some(
-        invite => invite.userId && invite.userId.toString() === req.user.id
+        invite => (invite.userId && invite.userId.toString() === req.user.id) ||
+                  (invite.email && invite.email.toLowerCase() === req.user.email.toLowerCase())
       );
       
       if (!isInvited && session.creator.toString() !== req.user.id) {
+        // Log de débogage pour identifier les problèmes d'invitation
+        console.log(`🔒 Accès refusé à la session privée ${session.sessionId} (${session.title}) pour l'utilisateur ${req.user.email} (ID: ${req.user.id})`);
+        console.log(`   Invités:`, session.invitedParticipants.map(i => i.email || i.userId));
+        console.log(`   Créateur: ${session.creator}`);
+        
         return res.status(403).json({ 
           success: false, 
           message: 'Accès non autorisé à cette session privée', 
