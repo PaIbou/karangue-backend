@@ -1,10 +1,10 @@
-// routes/prescriptions.js - VERSION COMPLÈTE AVEC PRESCRIPTION ID ET HISTORIQUE PATIENT
+// routes/prescriptions.js - VERSION COMPLÈTE AVEC PRESCRIPTION ID
 const express = require('express');
 const router = express.Router();
 const mongoose = require('mongoose');
 const { authMiddleware } = require('../middleware/authMiddleware');
 const Prescription = require('../models/Prescription');
-const Patient = require('../models/Patient');
+const Patient = require('../models/Patient'); // CORRECTION : Modèle Patient
 const User = require('../models/User');
 
 const isValidObjectId = (id) => {
@@ -52,7 +52,7 @@ async function detectDuplicateTreatments(patientId, medications) {
           dosage: t.dosage,
           frequency: t.frequency,
           startDate: t.startDate,
-          prescriptionId: t.prescriptionId
+          prescriptionId: t.prescriptionId // AJOUTÉ
         }))
       });
     }
@@ -87,7 +87,7 @@ async function closeOldTreatments(patientId, duplicates, reason) {
         closedTreatments.push({
           medication: duplicate.medication,
           treatmentId: existingTreatment.id,
-          prescriptionId: existingTreatment.prescriptionId
+          prescriptionId: existingTreatment.prescriptionId // AJOUTÉ
         });
       }
     }
@@ -186,9 +186,10 @@ router.post('/create', authMiddleware, async (req, res) => {
     }
 
     // ✅ Récupérer ou créer automatiquement le dossier Patient
+    // Un User peut exister sans dossier Patient si l'inscription ne le crée pas
     let patientRecord = await Patient.findOne({ user: patientId });
     if (!patientRecord) {
-      console.log(`⚠️ Dossier Patient inexistant pour ${patientId} — création automatique`);
+      console.log(`⚠️  Dossier Patient inexistant pour ${patientId} — création automatique`);
       patientRecord = new Patient({
         user:             patientId,
         firstname:        patientUser.firstname,
@@ -208,7 +209,7 @@ router.post('/create', authMiddleware, async (req, res) => {
       });
     }
 
-    // ✅ DÉTECTION DES DOUBLONS
+    // ✅ DÉTECTION DES DOUBLONS (optimisée)
     const duplicates = await detectDuplicateTreatments(patientRecord._id, medications);
     
     let closedTreatments = [];
@@ -251,11 +252,18 @@ router.post('/create', authMiddleware, async (req, res) => {
 
     await prescription.save();
     console.log('✅ Prescription créée:', prescription._id);
+    console.log('📝 Détails prescription:', {
+      id: prescription._id,
+      patient: patientId,
+      doctor: req.user.id,
+      medicationsCount: medications.length
+    });
 
     // Création des TREATMENTS - AVEC PRESCRIPTION ID ET DATE DE FIN
     const treatmentsCreated = [];
     
     for (const medication of medications) {
+      // ✅ CALCULER LA DATE DE FIN À PARTIR DE LA DURÉE
       const endDate = calculateEndDate(medication.duration);
       
       const treatmentData = {
@@ -264,13 +272,14 @@ router.post('/create', authMiddleware, async (req, res) => {
         frequency: medication.frequency,
         instructions: medication.instructions || '',
         startDate: new Date(),
-        endDate: endDate,
+        endDate: endDate, // ✅ AJOUT DE LA DATE DE FIN
         reason: diagnosis || '',
         prescribedBy: req.user.id,
-        prescriptionId: prescription._id,
+        prescriptionId: prescription._id, // CRITIQUE : Lien vers l'ordonnance
         active: true
       };
 
+      // Utiliser la méthode addTreatment du modèle Patient
       const newTreatment = await patientRecord.addTreatment(treatmentData, req.user.id);
       treatmentsCreated.push(newTreatment);
       console.log(`✅ Traitement créé: ${medication.name} (prescription: ${prescription._id}, fin: ${endDate ? endDate.toLocaleDateString('fr-FR') : 'indéterminée'})`);
@@ -278,6 +287,13 @@ router.post('/create', authMiddleware, async (req, res) => {
 
     await patientRecord.save();
     console.log(`✅ ${treatmentsCreated.length} nouveau(x) traitement(s) ajouté(s) au patient`);
+    
+    console.log('📊 Résumé création:', {
+      prescriptionId: prescription._id,
+      treatmentsCreated: treatmentsCreated.length,
+      treatmentsWithPrescriptionId: treatmentsCreated.filter(t => t.prescriptionId).length
+    });
+
     
     // Récupération des données complètes
     await prescription.populate('patient', 'firstname lastname dateOfBirth bloodType weight');
@@ -316,10 +332,14 @@ router.post('/create', authMiddleware, async (req, res) => {
       message: 'Erreur serveur lors de la création',
       error: process.env.NODE_ENV === 'development' ? error.message : undefined
     });
+  } finally {
   }
 });
 
 // ✅ ROUTE : Vérifier les doublons AVANT création
+// @route   POST /api/prescriptions/check-duplicates
+// @desc    Vérifier s'il existe des traitements actifs pour les médicaments
+// @access  Private (Médecin)
 router.post('/check-duplicates', authMiddleware, async (req, res) => {
   try {
     const user = await User.findById(req.user.id);
@@ -346,8 +366,11 @@ router.post('/check-duplicates', authMiddleware, async (req, res) => {
       });
     }
 
+    // Chercher le dossier patient
     const patientRecord = await Patient.findOne({ user: patientId });
     if (!patientRecord) {
+      // ✅ FIX : si le profil Patient n'existe pas encore (nouveau patient sans dossier),
+      // on répond "aucun doublon" au lieu d'une 404 — la création créera le dossier
       return res.json({
         success: true,
         message: 'Aucun doublon détecté (nouveau patient sans dossier)',
@@ -359,6 +382,7 @@ router.post('/check-duplicates', authMiddleware, async (req, res) => {
       });
     }
 
+    // Utilisation de la fonction optimisée
     const duplicates = await detectDuplicateTreatments(patientRecord._id, medications, null);
 
     res.json({
@@ -383,6 +407,7 @@ router.post('/check-duplicates', authMiddleware, async (req, res) => {
 
 // @route   POST /api/prescriptions/:id/issue
 // @desc    Signer et émettre une ordonnance
+// @access  Private (Médecin)
 router.post('/:id/issue', authMiddleware, async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) {
@@ -450,6 +475,7 @@ router.post('/:id/issue', authMiddleware, async (req, res) => {
 
 // @route   GET /api/prescriptions/doctor
 // @desc    Récupérer les ordonnances du médecin
+// @access  Private
 router.get('/doctor', authMiddleware, async (req, res) => {
   try {
     const user = await User.findById(req.user.id);
@@ -482,7 +508,8 @@ router.get('/doctor', authMiddleware, async (req, res) => {
 });
 
 // @route   GET /api/prescriptions/patient
-// @desc    Récupérer les ordonnances du patient connecté
+// @desc    Récupérer les ordonnances du patient
+// @access  Private
 router.get('/patient', authMiddleware, async (req, res) => {
   try {
     const user = await User.findById(req.user.id);
@@ -493,6 +520,8 @@ router.get('/patient', authMiddleware, async (req, res) => {
       });
     }
 
+    // ✅ Les brouillons (draft) ne sont pas visibles par le patient
+    // Une ordonnance n'est accessible qu'une fois signée et émise par le médecin
     const prescriptions = await Prescription.find({
       patient: req.user.id,
       status: { $ne: 'draft' }
@@ -517,68 +546,9 @@ router.get('/patient', authMiddleware, async (req, res) => {
   }
 });
 
-// ✅ NOUVELLE ROUTE : GET /api/prescriptions/patient/:patientId/history
-// @route   GET /api/prescriptions/patient/:patientId/history
-// @desc    Récupérer l'historique des ordonnances d'un patient spécifique
-// @access  Private (Médecin ou Patient concerné)
-router.get('/patient/:patientId/history', authMiddleware, async (req, res) => {
-  try {
-    const { patientId } = req.params;
-    
-    if (!isValidObjectId(patientId)) {
-      return res.status(400).json({ 
-        success: false,
-        message: 'ID patient invalide' 
-      });
-    }
-
-    const user = await User.findById(req.user.id);
-    
-    // Vérifier les permissions
-    if (user.userType === 'patient' && user._id.toString() !== patientId) {
-      return res.status(403).json({ 
-        success: false,
-        message: 'Non autorisé à consulter les ordonnances d\'un autre patient' 
-      });
-    }
-    
-    if (user.userType === 'medecin') {
-      // Vérifier si le patient existe
-      const patientUser = await User.findById(patientId);
-      if (!patientUser || patientUser.userType !== 'patient') {
-        return res.status(404).json({ 
-          success: false,
-          message: 'Patient non trouvé' 
-        });
-      }
-    }
-
-    const prescriptions = await Prescription.find({ 
-      patient: patientId,
-      status: { $ne: 'draft' }
-    })
-      .populate('doctor', 'firstname lastname speciality')
-      .sort({ issuedAt: -1, createdAt: -1 });
-
-    res.json({
-      success: true,
-      message: 'Historique des ordonnances récupéré avec succès',
-      data: prescriptions,
-      count: prescriptions.length
-    });
-
-  } catch (error) {
-    console.error('❌ Erreur historique patient:', error);
-    res.status(500).json({ 
-      success: false,
-      message: 'Erreur serveur',
-      error: process.env.NODE_ENV === 'development' ? error.message : undefined
-    });
-  }
-});
-
 // @route   GET /api/prescriptions/:id
 // @desc    Récupérer une ordonnance spécifique
+// @access  Private
 router.get('/:id', authMiddleware, async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) {
@@ -632,6 +602,7 @@ router.get('/:id', authMiddleware, async (req, res) => {
 
 // @route   PUT /api/prescriptions/:id
 // @desc    Modifier une ordonnance NON SIGNÉE
+// @access  Private
 router.put('/:id', authMiddleware, async (req, res) => {
   
   try {
@@ -676,25 +647,26 @@ router.put('/:id', authMiddleware, async (req, res) => {
 
     // Mise à jour des traitements existants
     if (medications) {
+      // Trouver le patient
       const patientRecord = await Patient.findOne({ user: prescription.patient });
       if (patientRecord) {
+        // Supprimer les anciens traitements de cette prescription
         const initialCount = patientRecord.currentTreatments.length;
         patientRecord.currentTreatments = patientRecord.currentTreatments.filter(
           treatment => treatment.prescriptionId?.toString() !== req.params.id.toString()
         );
         
-        console.log(`🗑️ Suppression de ${initialCount - patientRecord.currentTreatments.length} traitements pour mise à jour`);
+        console.log(`🗑️ Suppression de ${initialCount - patientRecord.currentTreatments.length} traitements pour mise à jour de l'ordonnance ${req.params.id}`);
         
+        // Ajouter les nouveaux traitements
         const newTreatments = [];
         for (const medication of medications) {
-          const endDate = calculateEndDate(medication.duration);
           const treatmentData = {
             medicationName: medication.name,
             dosage: medication.dosage,
             frequency: medication.frequency,
             instructions: medication.instructions || '',
             startDate: new Date(),
-            endDate: endDate,
             reason: diagnosis || '',
             prescribedBy: req.user.id,
             prescriptionId: prescription._id,
@@ -706,10 +678,11 @@ router.put('/:id', authMiddleware, async (req, res) => {
         }
         
         await patientRecord.save();
-        console.log(`✅ ${newTreatments.length} nouveaux traitements ajoutés`);
+        console.log(`✅ ${newTreatments.length} nouveaux traitements ajoutés pour l'ordonnance mise à jour`);
       }
     }
 
+    // Mise à jour de l'ordonnance
     if (medications) prescription.medications = medications;
     if (instructions !== undefined) prescription.instructions = instructions;
     if (diagnosis !== undefined) prescription.diagnosis = diagnosis;
@@ -734,11 +707,13 @@ router.put('/:id', authMiddleware, async (req, res) => {
       message: 'Erreur serveur',
       error: process.env.NODE_ENV === 'development' ? error.message : undefined
     });
+  } finally {
   }
 });
 
 // @route   DELETE /api/prescriptions/:id
 // @desc    Supprimer une ordonnance NON SIGNÉE
+// @access  Private
 router.delete('/:id', authMiddleware, async (req, res) => {
   
   try {
@@ -779,14 +754,16 @@ router.delete('/:id', authMiddleware, async (req, res) => {
       });
     }
 
+    // CORRECTION : Trouver le patient et supprimer les traitements associés
     const patientRecord = await Patient.findOne({ user: prescription.patient });
     if (patientRecord) {
+      // Maintenant on peut filtrer précisément par prescriptionId
       const initialCount = patientRecord.currentTreatments.length;
       patientRecord.currentTreatments = patientRecord.currentTreatments.filter(
         treatment => treatment.prescriptionId?.toString() !== req.params.id.toString()
       );
       
-      console.log(`🗑️ Suppression: ${initialCount - patientRecord.currentTreatments.length} traitements liés`);
+      console.log(`🗑️ Suppression: ${initialCount - patientRecord.currentTreatments.length} traitements liés à l'ordonnance ${req.params.id}`);
       
       patientRecord.markModified('currentTreatments');
       await patientRecord.save();
@@ -806,11 +783,13 @@ router.delete('/:id', authMiddleware, async (req, res) => {
       message: 'Erreur serveur',
       error: process.env.NODE_ENV === 'development' ? error.message : undefined
     });
+  } finally {
   }
 });
 
 // @route   POST /api/prescriptions/:id/cancel
 // @desc    Annuler une ordonnance
+// @access  Private
 router.post('/:id/cancel', authMiddleware, async (req, res) => {
   
   try {
@@ -847,11 +826,13 @@ router.post('/:id/cancel', authMiddleware, async (req, res) => {
     prescription.status = 'cancelled';
     await prescription.save();
 
+    // CORRECTION : Mettre à jour les traitements dans le document patient
     const patientRecord = await Patient.findOne({ user: prescription.patient });
     if (patientRecord) {
+      // Marquer seulement les traitements de cette ordonnance
       patientRecord.currentTreatments = patientRecord.currentTreatments.map(treatment => {
         if (treatment.prescriptionId?.toString() === req.params.id.toString() && treatment.active === true) {
-          console.log(`❌ Annulation traitement ${treatment._id}`);
+          console.log(`❌ Annulation traitement ${treatment._id} pour ordonnance ${req.params.id}`);
           return {
             ...treatment.toObject(),
             active: false,
@@ -881,11 +862,13 @@ router.post('/:id/cancel', authMiddleware, async (req, res) => {
       message: 'Erreur serveur',
       error: process.env.NODE_ENV === 'development' ? error.message : undefined
     });
+  } finally {
   }
 });
 
 // @route   GET /api/prescriptions/:id/treatments
 // @desc    Récupérer les traitements liés à une ordonnance
+// @access  Private
 router.get('/:id/treatments', authMiddleware, async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) {
@@ -903,6 +886,7 @@ router.get('/:id/treatments', authMiddleware, async (req, res) => {
       });
     }
 
+    // Vérifier les permissions
     const user = await User.findById(req.user.id);
     if (user.userType === 'patient' && prescription.patient.toString() !== req.user.id) {
       return res.status(403).json({ 
@@ -918,6 +902,7 @@ router.get('/:id/treatments', authMiddleware, async (req, res) => {
       });
     }
 
+    // Chercher le patient et ses traitements liés à cette prescription
     const patientRecord = await Patient.findOne({ user: prescription.patient });
     if (!patientRecord) {
       return res.status(404).json({ 
@@ -926,9 +911,7 @@ router.get('/:id/treatments', authMiddleware, async (req, res) => {
       });
     }
 
-    const treatments = patientRecord.currentTreatments.filter(
-      treatment => treatment.prescriptionId?.toString() === req.params.id
-    );
+    const treatments = patientRecord.getTreatmentsByPrescription(req.params.id);
 
     res.json({
       success: true,
