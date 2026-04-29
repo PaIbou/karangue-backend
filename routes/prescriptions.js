@@ -546,6 +546,49 @@ router.get('/patient', authMiddleware, async (req, res) => {
   }
 });
 
+// @route   GET /api/prescriptions/patient/:patientId/history
+// @desc    Récupérer l'historique des ordonnances d'un patient (vue médecin)
+// @access  Private (Médecin)
+router.get('/patient/:patientId/history', authMiddleware, async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id);
+    if (!user || user.userType !== 'medecin') {
+      return res.status(403).json({ 
+        success: false,
+        message: 'Accès réservé aux médecins' 
+      });
+    }
+
+    if (!isValidObjectId(req.params.patientId)) {
+      return res.status(400).json({ 
+        success: false,
+        message: 'ID patient invalide' 
+      });
+    }
+
+    const prescriptions = await Prescription.find({ 
+      patient: req.params.patientId 
+    })
+      .populate('doctor', 'firstname lastname speciality')
+      .populate('patient', 'firstname lastname dateOfBirth bloodType weight')
+      .sort({ createdAt: -1 });
+
+    res.json({
+      success: true,
+      message: 'Historique récupéré avec succès',
+      data: prescriptions
+    });
+
+  } catch (error) {
+    console.error('❌ Erreur historique patient:', error);
+    res.status(500).json({ 
+      success: false,
+      message: 'Erreur serveur',
+      error: process.env.NODE_ENV === 'development' ? error.message : undefined
+    });
+  }
+});
+
 // @route   GET /api/prescriptions/:id
 // @desc    Récupérer une ordonnance spécifique
 // @access  Private
