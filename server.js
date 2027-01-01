@@ -1097,7 +1097,7 @@ io.on('connection', (socket) => {
   socket.on('webrtc-signal', ({ sessionId, toUserId, signal, type }) => {
     try {
       const roomName = `communication-${sessionId}`;
-      const targetSocketId = userSockets.get(toUserId);
+      const targetSocketId = userSockets.get(toUserId?.toString?.() ?? toUserId);
       
       if (targetSocketId) {
         socket.to(targetSocketId).emit('webrtc-signal', {
@@ -1251,7 +1251,7 @@ io.on('connection', (socket) => {
       }
       
       const roomName = `communication-${sessionId}`;
-      const targetSocketId = userSockets.get(targetUserId);
+      const targetSocketId = userSockets.get(targetUserId?.toString?.() ?? targetUserId);
       
       // Diffuser la commande Ã  tous les participants
       io.to(roomName).emit('moderation-action', {
@@ -1404,7 +1404,7 @@ io.on('connection', (socket) => {
         return;
       }
 
-      const doctorSocketId = userSockets.get(doctorId);
+      const doctorSocketId = userSockets.get(doctorId?.toString?.() ?? doctorId);
       
       if (!doctorSocketId) {
         socket.emit('call-error', { message: 'MÃ©decin non connectÃ©' });
@@ -1448,7 +1448,7 @@ io.on('connection', (socket) => {
         status: 'in-call',
       });
 
-      const callerSocketId = userSockets.get(callerId);
+      const callerSocketId = userSockets.get(callerId?.toString?.() ?? callerId);
       if (callerSocketId) {
         io.to(callerSocketId).emit('call-accepted', { answer, roomId });
         console.log(`âœ… Appel acceptÃ© dans la room: ${roomId}`);
@@ -1462,7 +1462,7 @@ io.on('connection', (socket) => {
 
   // ===== MÃ‰DECIN REFUSE L'APPEL =====
   socket.on('reject-call', ({ callerId }) => {
-    const callerSocketId = userSockets.get(callerId);
+    const callerSocketId = userSockets.get(callerId?.toString?.() ?? callerId);
     if (callerSocketId) {
       io.to(callerSocketId).emit('call-rejected', {
         message: 'Le mÃ©decin a refusÃ© l\'appel'
@@ -1514,7 +1514,7 @@ io.on('connection', (socket) => {
   // Ã‰mis par DoctorCalling au moment oÃ¹ le mÃ©decin clique "Accepter"
   // (et non Ã  la simple rÃ©ception de la notification)
   socket.on('call-seen', ({ callerId }) => {
-    const callerSocketId = userSockets.get(callerId);
+    const callerSocketId = userSockets.get(callerId?.toString?.() ?? callerId);
     if (callerSocketId) {
       io.to(callerSocketId).emit('call-seen');
     }
@@ -1526,8 +1526,8 @@ io.on('connection', (socket) => {
     socket.join(`dstatus-${doctorId}`);
 
     // Envoyer le statut courant immÃ©diatement
-    const isOnline  = !!userSockets.get(doctorId);
-    const callState = doctorCallState.get(doctorId);
+    const isOnline  = !!userSockets.get(doctorId?.toString?.() ?? doctorId);
+    const callState = doctorCallState.get(doctorId?.toString?.() ?? doctorId);
     const status    = isOnline && callState?.inCall ? 'in-call'
                     : isOnline                      ? 'online'
                     : 'offline';
