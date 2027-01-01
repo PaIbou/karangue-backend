@@ -25,10 +25,23 @@ const app = express();
 const server = http.createServer(app);
 
 // =====================================================
-// ✅ CONFIGURATION CORS SÉCURISÉE
 // =====================================================
+// ✅ CONFIGURATION CORS SÉCURISÉE (LOCALHOST + CLOUDFLARE TUNNEL)
+// =====================================================
+const allowedOrigin = (origin, callback) => {
+  if (!origin) return callback(null, true);
+  if (
+    origin === (process.env.FRONTEND_URL || 'http://localhost:3000') ||
+    origin === 'http://localhost:3000' ||
+    origin.endsWith('.trycloudflare.com')
+  ) {
+    return callback(null, true);
+  }
+  return callback(new Error('Not allowed by CORS'));
+};
+
 const corsOptions = {
-  origin: process.env.FRONTEND_URL || 'http://localhost:3000',
+  origin: allowedOrigin,
   credentials: true,
   optionsSuccessStatus: 200,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
@@ -42,10 +55,11 @@ app.use(cors(corsOptions));
 // =====================================================
 const io = socketIo(server, {
   cors: {
-    origin: process.env.FRONTEND_URL || "http://localhost:3000",
+    origin: allowedOrigin,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
     credentials: true
   },
+
   // Configuration optimisée pour la scalabilité
   reconnection: true,
   reconnectionDelay: 1000,
@@ -1461,6 +1475,7 @@ io.on('connection', (socket) => {
   socket.on('end-call', async ({ roomId, duration, appointmentId }) => {
     socket.to(roomId).emit('call-ended');
     socket.leave(roomId);
+    global.roomSwitchState?.delete(roomId);
     console.log(`📞 Appel terminé: ${roomId} — Durée: ${duration || 0}s`);
 
     if (appointmentId && duration > 0) {
@@ -1527,6 +1542,82 @@ io.on('connection', (socket) => {
     from: socket.data?.userId || socket.id 
   });
 });
+
+  // ===== JALON 2 : ARBITRAGE HOT-SWITCHING P2P <-> SFU =====
+  if (!global.roomSwitchState) {
+    global.roomSwitchState = new Map(); // roomId -> { mode, inTransition, switchId, lastSwitchAt }
+  }
+  const SWITCH_COOLDOWN_MS = 15000;
+
+  socket.on('switch-mode-request', ({ roomId, targetMode, reason, metricsSnapshot }) => {
+    if (!roomId || !['p2p', 'sfu'].includes(targetMode)) return;
+
+    const now = Date.now();
+    const state = global.roomSwitchState.get(roomId) || {
+      mode: 'p2p',
+      inTransition: false,
+      switchId: null,
+      lastSwitchAt: 0
+    };
+
+    if (state.inTransition) return;
+    if (state.mode === targetMode) return;
+    if (state.lastSwitchAt > 0 && now - state.lastSwitchAt < SWITCH_COOLDOWN_MS) return;
+
+    const switchId = `${roomId}_${targetMode}_${now}`;
+    global.roomSwitchState.set(roomId, {
+      ...state,
+      inTransition: true,
+      switchId,
+      targetMode,
+      startedAt: now
+    });
+
+    console.log(`🔁 Hot-Switch [${roomId}] -> ${targetMode.toUpperCase()} (${reason}) | id=${switchId}`);
+
+    io.to(roomId).emit('switch-mode', {
+      roomId,
+      targetMode,
+      reason: reason || 'threshold',
+      switchId,
+      issuedAtMs: now,
+      requestedBy: socket.data?.userId || socket.id,
+      metricsSnapshot: metricsSnapshot || null
+    });
+  });
+
+  socket.on('switch-mode-ready', ({ roomId, switchId, targetMode, latencyMs }) => {
+    if (!roomId || !switchId) return;
+    const state = global.roomSwitchState.get(roomId);
+    if (state && state.switchId === switchId) {
+      global.roomSwitchState.set(roomId, {
+        mode: targetMode || state.targetMode,
+        inTransition: false,
+        switchId,
+        lastSwitchAt: Date.now()
+      });
+    }
+    socket.to(roomId).emit('peer-switch-ready', {
+      roomId,
+      switchId,
+      targetMode,
+      latencyMs,
+      from: socket.data?.userId || socket.id
+    });
+  });
+
+  socket.on('switch-mode-aborted', ({ roomId, switchId, error }) => {
+    if (!roomId || !switchId) return;
+    const state = global.roomSwitchState.get(roomId);
+    if (state && state.switchId === switchId) {
+      global.roomSwitchState.set(roomId, {
+        ...state,
+        inTransition: false
+      });
+    }
+    console.warn(`⚠️ Hot-Switch annulé [${roomId}] id=${switchId}: ${error}`);
+    socket.to(roomId).emit('peer-switch-aborted', { roomId, switchId, error });
+  });
 
   // ===== HEARTBEAT GÉNÉRAL =====
   socket.on('heartbeat', () => {
@@ -2792,3 +2883,10 @@ server.listen(port, () => {
 ============================================================
   `);
 });
+// Maintien actif anti-cold-start sur Render (ping toutes les 10 min)
+const externalUrl = process.env.RENDER_EXTERNAL_URL;
+if (externalUrl) {
+  setInterval(() => {
+    fetch(${externalUrl}/api/health).catch(() => {});
+  }, 10 * 60 * 1000);
+}
