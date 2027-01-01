@@ -813,6 +813,8 @@ const communicationRooms = new Map(); // Suivi des rooms de communication
 // doctorId â†’ { inCall: boolean, roomId: string }
 // Note : stockage mÃ©moire. En production multi-instance, utiliser Redis.
 const doctorCallState = new Map();
+// roomId -> userIds des deux participants (survit aux reconnexions de socket)
+const callParticipants = new Map();
 
 // Main namespace pour toutes les autres fonctionnalitÃ©s
 io.on('connection', (socket) => {
@@ -879,6 +881,10 @@ io.on('connection', (socket) => {
           }
         });
         userSockets.set(user._id.toString(), socket.id);
+        // Après une reconnexion, remettre le nouveau socket dans l'appel en cours
+        for (const [roomId, ids] of callParticipants) {
+          if (ids.has(user._id.toString())) socket.join(roomId);
+        }
         
         socket.emit('authenticated', { 
           success: true,
@@ -1413,6 +1419,7 @@ io.on('connection', (socket) => {
 
       const roomId = `room_${appointmentId}`;
       socket.join(roomId);
+      callParticipants.set(roomId, new Set([caller.userId, String(doctorId)]));
 
       io.to(doctorSocketId).emit('incoming-call', {
         from: caller.userId,
@@ -1473,7 +1480,20 @@ io.on('connection', (socket) => {
 
   // ===== PATCH 3c: FIN D'APPEL AVEC SAUVEGARDE DURÃ‰E =====
   socket.on('end-call', async ({ roomId, duration, appointmentId }) => {
-    socket.to(roomId).emit('call-ended');
+    // Prévenir la room ET le socket actuel de chaque participant (sans doublon)
+    const me = connectedUsers.get(socket.id)?.userId;
+    const ids = callParticipants.get(roomId) || new Set();
+    let peers = socket.to(roomId);
+    for (const id of ids) {
+      if (id !== me && userSockets.get(id)) peers = peers.to(userSockets.get(id));
+      // Libérer le statut « en consultation », même si c'est le patient qui raccroche
+      if (doctorCallState.get(id)?.roomId === roomId) {
+        doctorCallState.delete(id);
+        io.to(`dstatus-${id}`).emit('doctor-status', { doctorId: id, status: 'online' });
+      }
+    }
+    peers.emit('call-ended', { roomId });
+    callParticipants.delete(roomId);
     socket.leave(roomId);
     global.roomSwitchState?.delete(roomId);
     console.log(`ðŸ“ž Appel terminÃ©: ${roomId} â€” DurÃ©e: ${duration || 0}s`);
