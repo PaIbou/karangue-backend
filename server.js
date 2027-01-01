@@ -1,12 +1,12 @@
-// server.js - VERSION 3.3.0 - EXPIRATION INTELLIGENTE DES SESSIONS
+﻿// server.js - VERSION 3.3.0 - EXPIRATION INTELLIGENTE DES SESSIONS
 // 
-// AMÉLIORATIONS INTÉGRÉES :
-// ✅ Grace period de 30s pour les rechargements de page (F5)
-// ✅ Système à deux niveaux : active → paused → ended
-// ✅ Délais différenciés selon le type de session (link_only plus agressif)
-// ✅ Expiration des sessions trop vieilles (7 jours max)
-// ✅ endedReason pour le debugging
-// ✅ Notifications spécifiques pour l'expiration des codes link_only
+// AMÃ‰LIORATIONS INTÃ‰GRÃ‰ES :
+// âœ… Grace period de 30s pour les rechargements de page (F5)
+// âœ… SystÃ¨me Ã  deux niveaux : active â†’ paused â†’ ended
+// âœ… DÃ©lais diffÃ©renciÃ©s selon le type de session (link_only plus agressif)
+// âœ… Expiration des sessions trop vieilles (7 jours max)
+// âœ… endedReason pour le debugging
+// âœ… Notifications spÃ©cifiques pour l'expiration des codes link_only
 
 const express = require('express');
 const mongoose = require('mongoose');
@@ -26,7 +26,7 @@ const server = http.createServer(app);
 
 // =====================================================
 // =====================================================
-// ✅ CONFIGURATION CORS SÉCURISÉE (LOCALHOST + CLOUDFLARE TUNNEL)
+// âœ… CONFIGURATION CORS SÃ‰CURISÃ‰E (LOCALHOST + CLOUDFLARE TUNNEL)
 // =====================================================
 const allowedOrigin = (origin, callback) => {
   if (!origin) return callback(null, true);
@@ -51,7 +51,7 @@ const corsOptions = {
 app.use(cors(corsOptions));
 
 // =====================================================
-// ✅ CONFIGURATION SOCKET.IO (AVEC NAMESPACE DÉDIÉ POUR COMMUNICATIONS)
+// âœ… CONFIGURATION SOCKET.IO (AVEC NAMESPACE DÃ‰DIÃ‰ POUR COMMUNICATIONS)
 // =====================================================
 const io = socketIo(server, {
   cors: {
@@ -60,7 +60,7 @@ const io = socketIo(server, {
     credentials: true
   },
 
-  // Configuration optimisée pour la scalabilité
+  // Configuration optimisÃ©e pour la scalabilitÃ©
   reconnection: true,
   reconnectionDelay: 1000,
   reconnectionDelayMax: 5000,
@@ -77,7 +77,7 @@ const io = socketIo(server, {
 const port = process.env.PORT || 5000;
 
 // =====================================================
-// ✅ IMPORT DES MODÈLES EXISTANTS
+// âœ… IMPORT DES MODÃˆLES EXISTANTS
 // =====================================================
 const User = require('./models/User');
 const Patient = require('./models/Patient');
@@ -87,17 +87,17 @@ const Unavailability = require('./models/Unavailability');
 const Treatment = require('./models/Unavailability');
 
 // =====================================================
-// ✅ IMPORT DU MODÈLE RAPPORT DE CONSULTATION
+// âœ… IMPORT DU MODÃˆLE RAPPORT DE CONSULTATION
 // =====================================================
 const ConsultationReport = require('./models/ConsultationReport');
 
 // =====================================================
-// ✅ IMPORT DU NOUVEAU MODÈLE DE COMMUNICATION
+// âœ… IMPORT DU NOUVEAU MODÃˆLE DE COMMUNICATION
 // =====================================================
 const CommunicationSession = require('./models/CommunicationSession');
 
 // =====================================================
-// ✅ IMPORT DES MIDDLEWARE EXISTANTS
+// âœ… IMPORT DES MIDDLEWARE EXISTANTS
 // =====================================================
 const { authMiddleware, isAdmin } = require('./middleware/authMiddleware');
 const { 
@@ -111,7 +111,7 @@ const {
 } = require('./middleware/roleMiddleware');
 
 // =====================================================
-// ✅ IMPORT DU NOUVEAU MIDDLEWARE DE COMMUNICATION
+// âœ… IMPORT DU NOUVEAU MIDDLEWARE DE COMMUNICATION
 // =====================================================
 const {
   authenticateCommunication,
@@ -123,7 +123,7 @@ const {
 } = require('./middleware/communicationMiddleware');
 
 // =====================================================
-// ✅ IMPORT DES ROUTES EXISTANTES
+// âœ… IMPORT DES ROUTES EXISTANTES
 // =====================================================
 const authRoutes = require('./routes/auth');
 const appointmentRoutes = require('./routes/appointment');
@@ -139,26 +139,26 @@ const adminRoutes = require('./routes/adminRoutes');
 const livekitRoutes = require('./routes/livekitRoutes');
 
 // =====================================================
-// ✅ IMPORT DES ROUTES RAPPORT DE CONSULTATION
+// âœ… IMPORT DES ROUTES RAPPORT DE CONSULTATION
 // =====================================================
 const consultationReportRoutes = require('./routes/consultationReportRoutes');
 
 // =====================================================
-// ✅ IMPORT DE LA FACTORY ROUTE DE COMMUNICATION
-// (instanciée après io, pour éviter la dépendance circulaire)
+// âœ… IMPORT DE LA FACTORY ROUTE DE COMMUNICATION
+// (instanciÃ©e aprÃ¨s io, pour Ã©viter la dÃ©pendance circulaire)
 // =====================================================
 const createCommunicationRouter = require('./routes/communications');
 
 // =====================================================
-// ✅ MIDDLEWARE GÉNÉRAUX
+// âœ… MIDDLEWARE GÃ‰NÃ‰RAUX
 // =====================================================
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
-app.use(logAccess); // ✅ LOGGING GLOBAL SUR TOUTES LES ROUTES
+app.use(logAccess); // âœ… LOGGING GLOBAL SUR TOUTES LES ROUTES
 
 // =====================================================
-// ✅ MONTAGE DE TOUTES LES ROUTES (EXISTANTES + NOUVELLES)
+// âœ… MONTAGE DE TOUTES LES ROUTES (EXISTANTES + NOUVELLES)
 // =====================================================
 app.use('/api/users', userRoutes);
 app.use('/api/messages', messageRoutes);
@@ -170,20 +170,20 @@ app.use('/api/unavailabilities', unavailabilityRoutes);
 app.use('/api/patients', patientRoutes);
 app.use('/api/document-requests', documentRequestRoutes);
 app.use('/api/appointments', appointmentConsultationRoutes);
-// ✅ Routes Rapport de Consultation (ConsultationReport)
+// âœ… Routes Rapport de Consultation (ConsultationReport)
 app.use('/api/consultation-reports', consultationReportRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/livekit', livekitRoutes);
 
 // =====================================================
-// ✅ MONTAGE DE LA ROUTE DE COMMUNICATION
-// io est passé à la factory → plus de dépendance circulaire
+// âœ… MONTAGE DE LA ROUTE DE COMMUNICATION
+// io est passÃ© Ã  la factory â†’ plus de dÃ©pendance circulaire
 // =====================================================
 const communicationRoutes = createCommunicationRouter(io);
 app.use('/api/communications', communicationRoutes);
 
 // =====================================================
-// CONNEXION À LA BASE DE DONNÉES
+// CONNEXION Ã€ LA BASE DE DONNÃ‰ES
 // =====================================================
 mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/karangue', {
   useNewUrlParser: true,
@@ -192,30 +192,30 @@ mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/karangue'
   socketTimeoutMS: 45000,
 })
 .then(() => {
-  console.log('✅ Connexion à la base de données réussie !');
+  console.log('âœ… Connexion Ã  la base de donnÃ©es rÃ©ussie !');
   resetAdmin();
   initializeCommunicationModule();
 })
 .catch(err => {
-  console.error('❌ Erreur de connexion à la base de données :', err);
+  console.error('âŒ Erreur de connexion Ã  la base de donnÃ©es :', err);
   process.exit(1);
 });
 
 // =====================================================
-// ✅ INITIALISATION DU MODULE DE COMMUNICATION
+// âœ… INITIALISATION DU MODULE DE COMMUNICATION
 // =====================================================
 async function initializeCommunicationModule() {
-  console.log('🔧 Initialisation du module de communication...');
+  console.log('ðŸ”§ Initialisation du module de communication...');
   
   try {
     const now = new Date();
     
-    // Nettoyer les sessions orphelines au démarrage
+    // Nettoyer les sessions orphelines au dÃ©marrage
     const orphanedResult = await CommunicationSession.updateMany(
       { 
         status: 'active', 
         'participants.leftAt': { $exists: false },
-        updatedAt: { $lt: new Date(now - 60 * 60 * 1000) } // 1h sans mise à jour
+        updatedAt: { $lt: new Date(now - 60 * 60 * 1000) } // 1h sans mise Ã  jour
       },
       { 
         $set: { 
@@ -228,10 +228,10 @@ async function initializeCommunicationModule() {
     );
     
     if (orphanedResult.modifiedCount > 0) {
-      console.log(`🧹 ${orphanedResult.modifiedCount} sessions orphelines terminées au démarrage`);
+      console.log(`ðŸ§¹ ${orphanedResult.modifiedCount} sessions orphelines terminÃ©es au dÃ©marrage`);
     }
     
-    // Nettoyer les sessions obsolètes
+    // Nettoyer les sessions obsolÃ¨tes
     const deleted = await CommunicationSession.deleteMany({
       $or: [
         { deletedAt: { $lt: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) } }, // 30 jours
@@ -240,28 +240,28 @@ async function initializeCommunicationModule() {
     });
     
     if (deleted.deletedCount > 0) {
-      console.log(`🧹 ${deleted.deletedCount} sessions obsolètes nettoyées`);
+      console.log(`ðŸ§¹ ${deleted.deletedCount} sessions obsolÃ¨tes nettoyÃ©es`);
     }
     
-    console.log('✅ Module de communication initialisé avec succès');
+    console.log('âœ… Module de communication initialisÃ© avec succÃ¨s');
   } catch (err) {
-    console.error('❌ Erreur nettoyage sessions:', err);
+    console.error('âŒ Erreur nettoyage sessions:', err);
   }
 }
 
 // =====================================================
-// ✅ NAMESPACE DÉDIÉ POUR LES COMMUNICATIONS (CORRIGÉ)
+// âœ… NAMESPACE DÃ‰DIÃ‰ POUR LES COMMUNICATIONS (CORRIGÃ‰)
 // =====================================================
 const communicationNamespace = io.of('/communications');
 
 // =====================================================
-// 🔥 SYNCHRONISATION EN TEMPS RÉEL
+// ðŸ”¥ SYNCHRONISATION EN TEMPS RÃ‰EL
 // =====================================================
 const connectedClients = new Map();
 
-// Fonction pour diffuser un événement à tous les clients
+// Fonction pour diffuser un Ã©vÃ©nement Ã  tous les clients
 function broadcastSessionEvent(eventName, data) {
-  console.log(`📢 Diffusion: ${eventName}`, data);
+  console.log(`ðŸ“¢ Diffusion: ${eventName}`, data);
   communicationNamespace.emit(eventName, {
     ...data,
     timestamp: new Date().toISOString()
@@ -272,16 +272,16 @@ function broadcastSessionEvent(eventName, data) {
 module.exports.broadcastSessionEvent = broadcastSessionEvent;
 
 // ===================================================================
-// ✅ AUTO-EXPIRY CRON — VERSION OPTIMISÉE (active → paused → ended)
+// âœ… AUTO-EXPIRY CRON â€” VERSION OPTIMISÃ‰E (active â†’ paused â†’ ended)
 // ===================================================================
 
 // Constantes d'expiration
 const RECONNECT_GRACE_MS = 30 * 1000;        // 30s - pour F5/refresh
-const SCHEDULED_GRACE_MS = 15 * 60 * 1000;   // 15 min - après scheduledEnd
+const SCHEDULED_GRACE_MS = 15 * 60 * 1000;   // 15 min - aprÃ¨s scheduledEnd
 const PAUSE_DELAY_MS = 10 * 60 * 1000;       // 10 min - avant mise en pause
 const LINK_ONLY_EXPIRE_MS = 30 * 60 * 1000;  // 30 min - pour sessions link_only
 const GENERAL_EXPIRE_MS = 60 * 60 * 1000;    // 1h - pour autres sessions
-const MAX_SESSION_AGE = 7 * 24 * 60 * 60 * 1000; // 7 jours - sécurité absolue
+const MAX_SESSION_AGE = 7 * 24 * 60 * 60 * 1000; // 7 jours - sÃ©curitÃ© absolue
 
 // Map pour les timers de grace period
 const disconnectTimers = new Map();
@@ -305,23 +305,23 @@ async function expireSession(session, reason, additionalData = {}) {
   communicationNamespace.emit('session:ended', payload);
   communicationNamespace.to(session.sessionId).emit('session:ended', payload);
   
-  // Notification spécifique pour les sessions link_only expirées
+  // Notification spÃ©cifique pour les sessions link_only expirÃ©es
   if (reason === 'link_only_expired') {
     communicationNamespace.emit('session:link-code-expired', {
       sessionId: session.sessionId,
       title: session.title,
-      message: 'Le code d\'accès a expiré après 30 minutes d\'inactivité'
+      message: 'Le code d\'accÃ¨s a expirÃ© aprÃ¨s 30 minutes d\'inactivitÃ©'
     });
   }
   
-  console.log(`⏰ Session expirée (${reason}): "${session.title}"`);
+  console.log(`â° Session expirÃ©e (${reason}): "${session.title}"`);
 }
 
 async function autoExpireSessions() {
   try {
     const now = new Date();
 
-    // 1. Sessions avec scheduledEnd dépassé
+    // 1. Sessions avec scheduledEnd dÃ©passÃ©
     const expiredBySchedule = await CommSession.find({
       status: { $in: ['scheduled', 'active', 'paused'] },
       scheduledEnd: { $lt: new Date(now - SCHEDULED_GRACE_MS) },
@@ -332,7 +332,7 @@ async function autoExpireSessions() {
       await expireSession(s, 'scheduled_end');
     }
 
-    // 2. Sessions actives sans participants → mise en PAUSE
+    // 2. Sessions actives sans participants â†’ mise en PAUSE
     const pauseCutoff = new Date(now - PAUSE_DELAY_MS);
     const toPause = await CommSession.find({
       status: 'active',
@@ -355,11 +355,11 @@ async function autoExpireSessions() {
           canResume: true
         });
         
-        console.log(`⏸️ Session mise en pause: "${s.title}"`);
+        console.log(`â¸ï¸ Session mise en pause: "${s.title}"`);
       }
     }
 
-    // 3a. Sessions link_only en pause → expiration rapide (30 min)
+    // 3a. Sessions link_only en pause â†’ expiration rapide (30 min)
     const linkOnlyCutoff = new Date(now - LINK_ONLY_EXPIRE_MS);
     const expiredLinkOnly = await CommSession.find({
       accessType: 'link_only',
@@ -372,7 +372,7 @@ async function autoExpireSessions() {
       await expireSession(s, 'link_only_expired');
     }
 
-    // 3b. Autres sessions en pause → expiration lente (1h)
+    // 3b. Autres sessions en pause â†’ expiration lente (1h)
     const generalCutoff = new Date(now - GENERAL_EXPIRE_MS);
     const expiredGeneral = await CommSession.find({
       accessType: { $ne: 'link_only' },
@@ -385,7 +385,7 @@ async function autoExpireSessions() {
       await expireSession(s, 'pause_expired');
     }
 
-    // 4. Sécurité : sessions trop vieilles (7 jours max)
+    // 4. SÃ©curitÃ© : sessions trop vieilles (7 jours max)
     const oldCutoff = new Date(now - MAX_SESSION_AGE);
     const tooOld = await CommSession.find({
       status: { $in: ['scheduled', 'active', 'paused'] },
@@ -398,19 +398,19 @@ async function autoExpireSessions() {
     }
 
   } catch (err) {
-    console.error('❌ Erreur auto-expiry:', err.message);
+    console.error('âŒ Erreur auto-expiry:', err.message);
   }
 }
 
-// Démarrer le cron 5s après le boot (laisse le temps à Mongoose de se connecter)
+// DÃ©marrer le cron 5s aprÃ¨s le boot (laisse le temps Ã  Mongoose de se connecter)
 setTimeout(() => {
   setInterval(autoExpireSessions, 2 * 60 * 1000);
-  console.log('✅ Auto-expiry sessions activé (toutes les 2 min)');
-  console.log('   📋 Configuration:');
+  console.log('âœ… Auto-expiry sessions activÃ© (toutes les 2 min)');
+  console.log('   ðŸ“‹ Configuration:');
   console.log('      - Grace period F5: 30s');
-  console.log('      - Pause après: 10min sans participants');
+  console.log('      - Pause aprÃ¨s: 10min sans participants');
   console.log('      - Expiration link_only: 30min en pause');
-  console.log('      - Expiration générale: 1h en pause');
+  console.log('      - Expiration gÃ©nÃ©rale: 1h en pause');
   console.log('      - Expiration max absolue: 7 jours');
 }, 5000);
 
@@ -418,11 +418,11 @@ setTimeout(() => {
 // =====================================================
 
 communicationNamespace.on('connection', (socket) => {
-  console.log('📞 Connexion au namespace /communications:', socket.id);
+  console.log('ðŸ“ž Connexion au namespace /communications:', socket.id);
 
-  // ✅ GESTIONNAIRE CORRIGÉ : join-session avec existing-participants
+  // âœ… GESTIONNAIRE CORRIGÃ‰ : join-session avec existing-participants
   socket.on('join-session', async ({ sessionId, userId, userName, userRole, mediaState }) => {
-    console.log(`👥 ${userName} (${userId}) rejoint la session ${sessionId}`);
+    console.log(`ðŸ‘¥ ${userName} (${userId}) rejoint la session ${sessionId}`);
     
     // Stocker les informations utilisateur sur le socket
     socket.data = { 
@@ -438,20 +438,20 @@ communicationNamespace.on('connection', (socket) => {
     socket.join(sessionId);
     
     try {
-      // Si la session était en pause, la réactiver
+      // Si la session Ã©tait en pause, la rÃ©activer
       const session = await CommSession.findOne({ sessionId });
       if (session && session.status === 'paused') {
         await CommSession.findByIdAndUpdate(session._id, {
           status: 'active',
           updatedAt: new Date()
         });
-        console.log(`▶️ Session réactivée: "${session.title}"`);
+        console.log(`â–¶ï¸ Session rÃ©activÃ©e: "${session.title}"`);
       }
       
-      // Récupérer tous les sockets dans cette session
+      // RÃ©cupÃ©rer tous les sockets dans cette session
       const socketsInRoom = await communicationNamespace.in(sessionId).fetchSockets();
       
-      // Créer la liste des participants existants (sans soi-même)
+      // CrÃ©er la liste des participants existants (sans soi-mÃªme)
       const existingParticipants = socketsInRoom
         .filter(s => s.id !== socket.id)
         .map(s => ({
@@ -462,9 +462,9 @@ communicationNamespace.on('connection', (socket) => {
           mediaState: s.data?.mediaState || { audio: true, video: true, screenShare: false }
         }));
       
-      // ✅ IMPORTANT: Envoyer la liste au nouveau participant
+      // âœ… IMPORTANT: Envoyer la liste au nouveau participant
       if (existingParticipants.length > 0) {
-        console.log(`📋 Envoi de ${existingParticipants.length} participant(s) existant(s) à ${userName}`);
+        console.log(`ðŸ“‹ Envoi de ${existingParticipants.length} participant(s) existant(s) Ã  ${userName}`);
         socket.emit('existing-participants', { 
           participants: existingParticipants,
           sessionInfo: {
@@ -474,7 +474,7 @@ communicationNamespace.on('connection', (socket) => {
         });
       }
       
-      // ✅ IMPORTANT: Notifier les autres participants de l'arrivée du nouveau
+      // âœ… IMPORTANT: Notifier les autres participants de l'arrivÃ©e du nouveau
       socket.to(sessionId).emit('user-joined', { 
         peerId: socket.id, 
         userId,
@@ -484,21 +484,21 @@ communicationNamespace.on('connection', (socket) => {
         timestamp: new Date().toISOString() 
       });
       
-      // ✅ Annuler la grace period si le participant se reconnecte rapidement
+      // âœ… Annuler la grace period si le participant se reconnecte rapidement
       // (cas du rechargement de page : le nouveau socket arrive dans les 30s)
       for (const [oldSocketId, entry] of disconnectTimers.entries()) {
         if (entry.userId === userId && entry.sessionId === sessionId) {
           clearTimeout(entry.timer);
           disconnectTimers.delete(oldSocketId);
-          console.log(`✅ Grace period annulée : ${userName} est revenu dans les 30s`);
+          console.log(`âœ… Grace period annulÃ©e : ${userName} est revenu dans les 30s`);
           break;
         }
       }
 
-      console.log(`✅ ${userName} a rejoint. Total: ${socketsInRoom.length} participant(s)`);
+      console.log(`âœ… ${userName} a rejoint. Total: ${socketsInRoom.length} participant(s)`);
     } catch (error) {
-      console.error('❌ Erreur lors de la récupération des participants:', error);
-      // Fallback : notifier quand même les autres
+      console.error('âŒ Erreur lors de la rÃ©cupÃ©ration des participants:', error);
+      // Fallback : notifier quand mÃªme les autres
       socket.to(sessionId).emit('user-joined', { 
         peerId: socket.id, 
         userId,
@@ -510,7 +510,7 @@ communicationNamespace.on('connection', (socket) => {
     }
   });
 
-  // ✅ GESTIONNAIRE CORRIGÉ : chat-message - Diffusion à TOUS les participants
+  // âœ… GESTIONNAIRE CORRIGÃ‰ : chat-message - Diffusion Ã  TOUS les participants
   socket.on('chat-message', ({ sessionId, userId, userName, message, timestamp }) => {
     try {
       // Validation du message
@@ -520,24 +520,24 @@ communicationNamespace.on('connection', (socket) => {
       
       if (message.length > 1000) {
         socket.emit('communication-error', {
-          message: 'Message trop long (max 1000 caractères)',
+          message: 'Message trop long (max 1000 caractÃ¨res)',
           code: 'MESSAGE_TOO_LONG'
         });
         return;
       }
       
-      // Récupérer les informations depuis socket.data si non fournies
+      // RÃ©cupÃ©rer les informations depuis socket.data si non fournies
       const finalUserId = userId || socket.data?.userId;
       const finalUserName = userName || socket.data?.userName || 'Utilisateur';
       const finalTimestamp = timestamp || new Date().toISOString();
       const finalSessionId = sessionId || socket.data?.sessionId;
       
       if (!finalSessionId) {
-        console.error('❌ Session ID manquant pour le message');
+        console.error('âŒ Session ID manquant pour le message');
         return;
       }
       
-      // Créer l'objet message avec un ID unique pour éviter les doublons
+      // CrÃ©er l'objet message avec un ID unique pour Ã©viter les doublons
       const messageObj = {
         id: `${finalUserId}_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
         userId: finalUserId,
@@ -547,33 +547,33 @@ communicationNamespace.on('connection', (socket) => {
         type: 'text'
       };
       
-      console.log(`💬 Message de ${finalUserName} dans ${finalSessionId}: ${message.substring(0, 50)}...`);
+      console.log(`ðŸ’¬ Message de ${finalUserName} dans ${finalSessionId}: ${message.substring(0, 50)}...`);
       
-      // ✅ CRITIQUE: Diffuser à TOUS les participants DANS LA ROOM (y compris l'expéditeur)
-      // Utiliser 'in' pour cibler la room, pas 'to' qui exclut l'expéditeur
+      // âœ… CRITIQUE: Diffuser Ã  TOUS les participants DANS LA ROOM (y compris l'expÃ©diteur)
+      // Utiliser 'in' pour cibler la room, pas 'to' qui exclut l'expÃ©diteur
       communicationNamespace.in(finalSessionId).emit('chat-message', messageObj);
       
     } catch (error) {
-      console.error('❌ Erreur chat-message:', error);
+      console.error('âŒ Erreur chat-message:', error);
     }
   });
 
-  // ✅ GESTIONNAIRE POUR LA MISE À JOUR DES ÉTATS MÉDIA
+  // âœ… GESTIONNAIRE POUR LA MISE Ã€ JOUR DES Ã‰TATS MÃ‰DIA
   socket.on('media-state-changed', ({ sessionId, peerId, mediaState, userId, userName }) => {
     try {
       const finalSessionId = sessionId || socket.data?.sessionId;
       
       if (!finalSessionId) {
-        console.error('❌ Session ID manquant pour media-state-changed');
+        console.error('âŒ Session ID manquant pour media-state-changed');
         return;
       }
       
-      // Mettre à jour les données du socket
+      // Mettre Ã  jour les donnÃ©es du socket
       if (socket.data) {
         socket.data.mediaState = { ...socket.data.mediaState, ...mediaState };
       }
       
-      // Diffuser à TOUS les participants
+      // Diffuser Ã  TOUS les participants
       communicationNamespace.in(finalSessionId).emit('participant-media-updated', {
         peerId: peerId || socket.id,
         userId: userId || socket.data?.userId,
@@ -583,21 +583,21 @@ communicationNamespace.on('connection', (socket) => {
       });
       
     } catch (error) {
-      console.error('❌ Erreur media-state-changed:', error);
+      console.error('âŒ Erreur media-state-changed:', error);
     }
   });
 
-  // ✅ GESTIONNAIRE POUR LA MAIN LEVÉE
+  // âœ… GESTIONNAIRE POUR LA MAIN LEVÃ‰E
   socket.on('raise-hand', ({ sessionId, isRaised, userId, userName }) => {
     try {
       const finalSessionId = sessionId || socket.data?.sessionId;
       
       if (!finalSessionId) {
-        console.error('❌ Session ID manquant pour raise-hand');
+        console.error('âŒ Session ID manquant pour raise-hand');
         return;
       }
       
-      // Diffuser à TOUS les participants
+      // Diffuser Ã  TOUS les participants
       communicationNamespace.in(finalSessionId).emit('raise-hand-updated', {
         peerId: socket.id,
         userId: userId || socket.data?.userId,
@@ -607,13 +607,13 @@ communicationNamespace.on('connection', (socket) => {
       });
       
     } catch (error) {
-      console.error('❌ Erreur raise-hand:', error);
+      console.error('âŒ Erreur raise-hand:', error);
     }
   });
 
-  // ✅ GESTIONNAIRE POUR LES OFFRES WEBRTC
+  // âœ… GESTIONNAIRE POUR LES OFFRES WEBRTC
   socket.on('offer', ({ sessionId, peerId, offer }) => {
-    console.log(`📡 Offer de ${socket.id} vers ${peerId} dans ${sessionId}`);
+    console.log(`ðŸ“¡ Offer de ${socket.id} vers ${peerId} dans ${sessionId}`);
     socket.to(peerId).emit('offer', { 
       peerId: socket.id, 
       offer,
@@ -622,9 +622,9 @@ communicationNamespace.on('connection', (socket) => {
     });
   });
 
-  // ✅ GESTIONNAIRE POUR LES RÉPONSES WEBRTC
+  // âœ… GESTIONNAIRE POUR LES RÃ‰PONSES WEBRTC
   socket.on('answer', ({ sessionId, peerId, answer }) => {
-    console.log(`📡 Answer de ${socket.id} vers ${peerId} dans ${sessionId}`);
+    console.log(`ðŸ“¡ Answer de ${socket.id} vers ${peerId} dans ${sessionId}`);
     socket.to(peerId).emit('answer', { 
       peerId: socket.id, 
       answer,
@@ -633,7 +633,7 @@ communicationNamespace.on('connection', (socket) => {
     });
   });
 
-  // ✅ GESTIONNAIRE POUR LES CANDIDATS ICE
+  // âœ… GESTIONNAIRE POUR LES CANDIDATS ICE
   socket.on('ice-candidate', ({ sessionId, peerId, candidate }) => {
     socket.to(peerId).emit('ice-candidate', { 
       peerId: socket.id, 
@@ -643,12 +643,12 @@ communicationNamespace.on('connection', (socket) => {
     });
   });
 
-  // ✅ GESTIONNAIRE POUR QUITTER LA SESSION
+  // âœ… GESTIONNAIRE POUR QUITTER LA SESSION
   socket.on('leave-session', ({ sessionId }) => {
     const sessionToLeave = sessionId || socket.data?.sessionId;
     
     if (sessionToLeave) {
-      console.log(`👋 ${socket.data?.userName || socket.id} quitte la session ${sessionToLeave}`);
+      console.log(`ðŸ‘‹ ${socket.data?.userName || socket.id} quitte la session ${sessionToLeave}`);
       
       // Notifier les autres participants
       socket.to(sessionToLeave).emit('user-left', { 
@@ -662,25 +662,25 @@ communicationNamespace.on('connection', (socket) => {
       socket.leave(sessionToLeave);
     }
     
-    // Nettoyer les données
+    // Nettoyer les donnÃ©es
     delete socket.data;
   });
 
   // ===================================================================
-  // ✅ SALLE D'ATTENTE — join-waiting-room
-  // Le participant rejoint la room d'attente et prévient l'hôte
+  // âœ… SALLE D'ATTENTE â€” join-waiting-room
+  // Le participant rejoint la room d'attente et prÃ©vient l'hÃ´te
   // ===================================================================
   socket.on('join-waiting-room', ({ sessionId, userId, userName, userRole }) => {
-    console.log(`⏳ ${userName} entre en salle d'attente pour ${sessionId}`);
+    console.log(`â³ ${userName} entre en salle d'attente pour ${sessionId}`);
     
     // Stocker les infos du socket en attente
     socket.data = { sessionId, userId, userName, userRole, isWaiting: true };
     
-    // Rejoindre une room d'attente dédiée (séparée de la room principale)
+    // Rejoindre une room d'attente dÃ©diÃ©e (sÃ©parÃ©e de la room principale)
     const waitingRoom = `waiting-${sessionId}`;
     socket.join(waitingRoom);
     
-    // Notifier TOUS les hôtes de la session principale
+    // Notifier TOUS les hÃ´tes de la session principale
     socket.to(sessionId).emit('patient-waiting', {
       userId,
       userName,
@@ -691,22 +691,22 @@ communicationNamespace.on('connection', (socket) => {
     // Confirmer au participant qu'il est bien en salle d'attente
     socket.emit('waiting-room-joined', {
       sessionId,
-      message: 'Vous êtes en salle d\'attente. L\'hôte va vous admettre sous peu.'
+      message: 'Vous Ãªtes en salle d\'attente. L\'hÃ´te va vous admettre sous peu.'
     });
     
-    console.log(`✅ ${userName} en salle d'attente pour ${sessionId}`);
+    console.log(`âœ… ${userName} en salle d'attente pour ${sessionId}`);
   });
 
   // ===================================================================
-  // ✅ SALLE D'ATTENTE — accept-user (hôte accepte un participant)
+  // âœ… SALLE D'ATTENTE â€” accept-user (hÃ´te accepte un participant)
   // ===================================================================
   socket.on('accept-waiting-user', ({ sessionId, targetSocketId, targetUserId, targetUserName }) => {
-    console.log(`✅ Hôte accepte ${targetUserName} dans ${sessionId}`);
+    console.log(`âœ… HÃ´te accepte ${targetUserName} dans ${sessionId}`);
     
-    // Notifier le participant accepté qu'il peut rejoindre
+    // Notifier le participant acceptÃ© qu'il peut rejoindre
     communicationNamespace.to(targetSocketId).emit('accepted-to-session', {
       sessionId,
-      message: 'Vous avez été admis dans la session !'
+      message: 'Vous avez Ã©tÃ© admis dans la session !'
     });
     
     // Notifier tous les participants existants du nouvel arrivant
@@ -720,19 +720,19 @@ communicationNamespace.on('connection', (socket) => {
     const waitingRoom = `waiting-${sessionId}`;
     communicationNamespace.sockets.get(targetSocketId)?.leave(waitingRoom);
     
-    console.log(`✅ ${targetUserName} accepté dans ${sessionId}`);
+    console.log(`âœ… ${targetUserName} acceptÃ© dans ${sessionId}`);
   });
 
   // ===================================================================
-  // ✅ SALLE D'ATTENTE — reject-user (hôte refuse un participant)
+  // âœ… SALLE D'ATTENTE â€” reject-user (hÃ´te refuse un participant)
   // ===================================================================
   socket.on('reject-waiting-user', ({ sessionId, targetSocketId, targetUserId, reason }) => {
-    console.log(`❌ Hôte refuse ${targetUserId} pour ${sessionId}`);
+    console.log(`âŒ HÃ´te refuse ${targetUserId} pour ${sessionId}`);
     
-    // Notifier le participant refusé
+    // Notifier le participant refusÃ©
     communicationNamespace.to(targetSocketId).emit('rejected-from-session', {
       sessionId,
-      reason: reason || 'L\'hôte n\'a pas accepté votre demande.'
+      reason: reason || 'L\'hÃ´te n\'a pas acceptÃ© votre demande.'
     });
     
     // Retirer de la salle d'attente
@@ -740,21 +740,21 @@ communicationNamespace.on('connection', (socket) => {
     communicationNamespace.sockets.get(targetSocketId)?.leave(waitingRoom);
   });
 
-  // ✅ GESTIONNAIRE DE DÉCONNEXION AVEC GRACE PERIOD
+  // âœ… GESTIONNAIRE DE DÃ‰CONNEXION AVEC GRACE PERIOD
   //
-  // Scénario 1 — Clic "Quitter" : 'leave-session' déjà traité → socket.data vide → rien à faire
-  // Scénario 2 — Rechargement de page (F5) : on attend 30s avant de marquer leftAt
-  // Scénario 3 — Perte réseau / crash : identique au scénario 2
+  // ScÃ©nario 1 â€” Clic "Quitter" : 'leave-session' dÃ©jÃ  traitÃ© â†’ socket.data vide â†’ rien Ã  faire
+  // ScÃ©nario 2 â€” Rechargement de page (F5) : on attend 30s avant de marquer leftAt
+  // ScÃ©nario 3 â€” Perte rÃ©seau / crash : identique au scÃ©nario 2
   // =========================================================
   socket.on('disconnect', () => {
-    console.log(`📞 Déconnexion /communications: ${socket.id}`);
+    console.log(`ðŸ“ž DÃ©connexion /communications: ${socket.id}`);
 
     const { sessionId, userId, userName } = socket.data || {};
 
-    // Si pas de données (leave-session déjà traité), rien à faire
+    // Si pas de donnÃ©es (leave-session dÃ©jÃ  traitÃ©), rien Ã  faire
     if (!sessionId || !userId) return;
 
-    // Notifier immédiatement les autres (WebRTC a besoin de savoir vite)
+    // Notifier immÃ©diatement les autres (WebRTC a besoin de savoir vite)
     socket.to(sessionId).emit('user-left', {
       peerId: socket.id,
       userId,
@@ -764,7 +764,7 @@ communicationNamespace.on('connection', (socket) => {
       timestamp: new Date().toISOString()
     });
 
-    // Démarrer la grace period : 30s pour un rechargement de page
+    // DÃ©marrer la grace period : 30s pour un rechargement de page
     const timer = setTimeout(async () => {
       disconnectTimers.delete(socket.id);
       try {
@@ -781,45 +781,45 @@ communicationNamespace.on('connection', (socket) => {
         if (participant) {
           participant.leftAt = new Date();
           await session.save();
-          console.log(`✅ ${userName} marqué leftAt après grace period`);
+          console.log(`âœ… ${userName} marquÃ© leftAt aprÃ¨s grace period`);
         }
 
         // La session sera mise en pause par le cron si vide
         const activeCount = session.participants.filter(p => !p.leftAt).length;
         if (activeCount === 0 && session.status === 'active') {
-          console.log(`⏸️ Session "${session.title}" vide - sera mise en pause dans ${PAUSE_DELAY_MS / 60000} min`);
+          console.log(`â¸ï¸ Session "${session.title}" vide - sera mise en pause dans ${PAUSE_DELAY_MS / 60000} min`);
         }
       } catch (err) {
-        console.error('❌ Erreur nettoyage déconnexion:', err.message);
+        console.error('âŒ Erreur nettoyage dÃ©connexion:', err.message);
       }
     }, RECONNECT_GRACE_MS);
 
     // Stocker le timer pour l'annuler si le participant revient
     disconnectTimers.set(socket.id, { timer, sessionId, userId, userName });
-    console.log(`⏳ Grace period ${RECONNECT_GRACE_MS / 1000}s pour ${userName} (session: ${sessionId})`);
+    console.log(`â³ Grace period ${RECONNECT_GRACE_MS / 1000}s pour ${userName} (session: ${sessionId})`);
   });
 });
 
-console.log('✅ Socket.io Communication namespace corrigé - Chat synchronisé');
+console.log('âœ… Socket.io Communication namespace corrigÃ© - Chat synchronisÃ©');
 
 // =====================================================
-// ✅ GESTION SOCKET.IO AVEC INTÉGRATION COMMUNICATION
+// âœ… GESTION SOCKET.IO AVEC INTÃ‰GRATION COMMUNICATION
 // =====================================================
 const connectedUsers = new Map();
 const userSockets = new Map();
 const communicationRooms = new Map(); // Suivi des rooms de communication
 
-// PATCH 3a: Statut temps réel des médecins pour la téléconsultation
-// doctorId → { inCall: boolean, roomId: string }
-// Note : stockage mémoire. En production multi-instance, utiliser Redis.
+// PATCH 3a: Statut temps rÃ©el des mÃ©decins pour la tÃ©lÃ©consultation
+// doctorId â†’ { inCall: boolean, roomId: string }
+// Note : stockage mÃ©moire. En production multi-instance, utiliser Redis.
 const doctorCallState = new Map();
 
-// Main namespace pour toutes les autres fonctionnalités
+// Main namespace pour toutes les autres fonctionnalitÃ©s
 io.on('connection', (socket) => {
-  console.log('🔌 Nouvelle connexion Socket.io (main namespace):', socket.id);
+  console.log('ðŸ”Œ Nouvelle connexion Socket.io (main namespace):', socket.id);
 
   socket.on('reconnect', (attemptNumber) => {
-    console.log(`🔄 Client ${socket.id} reconnecté (tentative ${attemptNumber})`);
+    console.log(`ðŸ”„ Client ${socket.id} reconnectÃ© (tentative ${attemptNumber})`);
     
     const user = connectedUsers.get(socket.id);
     if (user) {
@@ -829,38 +829,38 @@ io.on('connection', (socket) => {
         success: true,
         userId: user.userId,
         userType: user.userType,
-        message: 'Connexion rétablie avec succès'
+        message: 'Connexion rÃ©tablie avec succÃ¨s'
       });
       
-      console.log(`✅ État restauré pour: ${user.user.firstname} ${user.user.lastname}`);
+      console.log(`âœ… Ã‰tat restaurÃ© pour: ${user.user.firstname} ${user.user.lastname}`);
     } else {
-      console.log(`⚠️  Reconnexion sans utilisateur trouvé: ${socket.id}`);
+      console.log(`âš ï¸  Reconnexion sans utilisateur trouvÃ©: ${socket.id}`);
       socket.emit('reconnect_authentication_required');
     }
   });
 
   socket.on('reconnect_error', (error) => {
-    console.error(`❌ Erreur reconnexion ${socket.id}:`, error);
+    console.error(`âŒ Erreur reconnexion ${socket.id}:`, error);
   });
 
   socket.on('reconnect_failed', () => {
-    console.error(`💥 Échec reconnexion ${socket.id} après 5 tentatives`);
+    console.error(`ðŸ’¥ Ã‰chec reconnexion ${socket.id} aprÃ¨s 5 tentatives`);
     const user = connectedUsers.get(socket.id);
     if (user) {
       connectedUsers.delete(socket.id);
       userSockets.delete(user.userId);
-      console.log(`🧹 Nettoyage état zombie: ${user.user.firstname}`);
+      console.log(`ðŸ§¹ Nettoyage Ã©tat zombie: ${user.user.firstname}`);
     }
   });
 
-  // ===== AUTHENTIFICATION GÉNÉRALE =====
+  // ===== AUTHENTIFICATION GÃ‰NÃ‰RALE =====
   socket.on('authenticate', async (token) => {
     try {
       const decoded = jwt.verify(token, process.env.JWT_SECRET || 'your_jwt_secret');
       const user = await User.findById(decoded.user.id).select('-password');
       
       if (user) {
-        // ✅ CRITIQUE : Stocker userName sur la socket
+        // âœ… CRITIQUE : Stocker userName sur la socket
         socket.userName = `${user.firstname} ${user.lastname}`;
         socket.userId = user._id.toString();
         socket.userType = user.userType;
@@ -895,37 +895,37 @@ io.on('connection', (socket) => {
             communications: '/communications'
           }
         });
-        console.log(`✅ Utilisateur authentifié: ${user.firstname} ${user.lastname} (${user.userType})`);
+        console.log(`âœ… Utilisateur authentifiÃ©: ${user.firstname} ${user.lastname} (${user.userType})`);
       } else {
-        socket.emit('authenticated', { success: false, error: 'Utilisateur non trouvé' });
+        socket.emit('authenticated', { success: false, error: 'Utilisateur non trouvÃ©' });
       }
     } catch (error) {
-      console.error('❌ Erreur authentification:', error);
+      console.error('âŒ Erreur authentification:', error);
       socket.emit('authenticated', { success: false, error: 'Token invalide' });
     }
   });
 
   // =====================================================
-  // ✅ SOCKET.IO POUR LE MODULE DE COMMUNICATION (MAIN NAMESPACE)
+  // âœ… SOCKET.IO POUR LE MODULE DE COMMUNICATION (MAIN NAMESPACE)
   // =====================================================
 
   // ===== REJOINDRE UNE ROOM DE COMMUNICATION =====
   socket.on('join-communication-room', async ({ sessionId, userId, peerId = null }) => {
     try {
-      console.log(`👥 Tentative de rejoindre la session: ${sessionId} par ${userId}`);
+      console.log(`ðŸ‘¥ Tentative de rejoindre la session: ${sessionId} par ${userId}`);
       
       const session = await CommunicationSession.findOne({ sessionId: sessionId });
       
       if (!session) {
         socket.emit('communication-error', { 
-          message: 'Session non trouvée',
+          message: 'Session non trouvÃ©e',
           code: 'SESSION_NOT_FOUND',
           sessionId
         });
         return;
       }
 
-      // Vérifier l'accès à la session
+      // VÃ©rifier l'accÃ¨s Ã  la session
       if (!session.isAccessible()) {
         socket.emit('communication-error', { 
           message: 'Session non accessible',
@@ -935,21 +935,21 @@ io.on('connection', (socket) => {
         return;
       }
 
-      // Vérifier si l'utilisateur est banni
+      // VÃ©rifier si l'utilisateur est banni
       const isBanned = session.bannedParticipants.some(
         banned => banned.userId && banned.userId.toString() === userId
       );
       
       if (isBanned) {
         socket.emit('communication-error', { 
-          message: 'Vous avez été exclu de cette session',
+          message: 'Vous avez Ã©tÃ© exclu de cette session',
           code: 'USER_BANNED',
           sessionId
         });
         return;
       }
 
-      // Vérifier la capacité de la session
+      // VÃ©rifier la capacitÃ© de la session
       if (session.currentParticipants >= session.maxParticipants) {
         socket.emit('communication-error', { 
           message: 'Session pleine',
@@ -963,10 +963,10 @@ io.on('connection', (socket) => {
       const roomName = `communication-${sessionId}`;
       socket.join(roomName);
       
-      // Mettre à jour la session dans la base de données
+      // Mettre Ã  jour la session dans la base de donnÃ©es
       const participant = session.addParticipant(userId, peerId);
       
-      // Mettre à jour le statut si nécessaire
+      // Mettre Ã  jour le statut si nÃ©cessaire
       if (session.status === 'scheduled' && session.currentParticipants > 0) {
         session.status = 'active';
         session.actualStart = session.actualStart || new Date();
@@ -1018,18 +1018,18 @@ io.on('connection', (socket) => {
         timestamp: new Date().toISOString()
       });
 
-      console.log(`✅ ${userId} a rejoint la session ${sessionId} (${session.currentParticipants}/${session.maxParticipants} participants)`);
+      console.log(`âœ… ${userId} a rejoint la session ${sessionId} (${session.currentParticipants}/${session.maxParticipants} participants)`);
       
-      // Mettre à jour le suivi des rooms
+      // Mettre Ã  jour le suivi des rooms
       if (!communicationRooms.has(roomName)) {
         communicationRooms.set(roomName, new Set());
       }
       communicationRooms.get(roomName).add(socket.id);
 
     } catch (error) {
-      console.error('❌ Erreur join-communication-room:', error);
+      console.error('âŒ Erreur join-communication-room:', error);
       socket.emit('communication-error', { 
-        message: 'Erreur serveur lors de la connexion à la session',
+        message: 'Erreur serveur lors de la connexion Ã  la session',
         code: 'SERVER_ERROR',
         error: error.message,
         sessionId
@@ -1045,13 +1045,13 @@ io.on('connection', (socket) => {
       // Quitter la room Socket.io
       socket.leave(roomName);
       
-      // Mettre à jour la session dans la base de données
+      // Mettre Ã  jour la session dans la base de donnÃ©es
       const session = await CommunicationSession.findOne({ sessionId: sessionId });
       
       if (session) {
         session.removeParticipant(userId);
         
-        // Si c'est le créateur qui quitte, désigner un nouveau host
+        // Si c'est le crÃ©ateur qui quitte, dÃ©signer un nouveau host
         if (session.creator.toString() === userId && session.currentParticipants > 0) {
           const nextHost = session.getActiveParticipants().find(p => p.userId.toString() !== userId);
           if (nextHost) {
@@ -1077,10 +1077,10 @@ io.on('connection', (socket) => {
           newHost: session.creator.toString() === userId ? session.creator.toString() : null
         });
         
-        console.log(`👋 ${userId} a quitté la session ${sessionId}`);
+        console.log(`ðŸ‘‹ ${userId} a quittÃ© la session ${sessionId}`);
       }
       
-      // Mettre à jour le suivi des rooms
+      // Mettre Ã  jour le suivi des rooms
       if (communicationRooms.has(roomName)) {
         communicationRooms.get(roomName).delete(socket.id);
         if (communicationRooms.get(roomName).size === 0) {
@@ -1089,11 +1089,11 @@ io.on('connection', (socket) => {
       }
       
     } catch (error) {
-      console.error('❌ Erreur leave-communication-room:', error);
+      console.error('âŒ Erreur leave-communication-room:', error);
     }
   });
 
-  // ===== SIGNALISATION WEBRTC (OFFRE/RÉPONSE/CANDIDAT) =====
+  // ===== SIGNALISATION WEBRTC (OFFRE/RÃ‰PONSE/CANDIDAT) =====
   socket.on('webrtc-signal', ({ sessionId, toUserId, signal, type }) => {
     try {
       const roomName = `communication-${sessionId}`;
@@ -1108,23 +1108,23 @@ io.on('connection', (socket) => {
           timestamp: new Date().toISOString()
         });
         
-        console.log(`📡 Signal WebRTC de ${socket.userId} à ${toUserId} (${type})`);
+        console.log(`ðŸ“¡ Signal WebRTC de ${socket.userId} Ã  ${toUserId} (${type})`);
       } else {
-        console.warn(`⚠️ Socket non trouvé pour l'utilisateur ${toUserId}`);
+        console.warn(`âš ï¸ Socket non trouvÃ© pour l'utilisateur ${toUserId}`);
       }
     } catch (error) {
-      console.error('❌ Erreur webrtc-signal:', error);
+      console.error('âŒ Erreur webrtc-signal:', error);
     }
   });
 
-  // ===== MISE À JOUR DE L'ÉTAT MÉDIA - CORRIGÉ POUR LE FRONTEND =====
+  // ===== MISE Ã€ JOUR DE L'Ã‰TAT MÃ‰DIA - CORRIGÃ‰ POUR LE FRONTEND =====
   socket.on('media-state-changed', ({ sessionId, peerId, mediaState, userId, userName }) => {
     try {
-      console.log(`🔊 État média changé par ${userName || userId} dans ${sessionId}`, mediaState);
+      console.log(`ðŸ”Š Ã‰tat mÃ©dia changÃ© par ${userName || userId} dans ${sessionId}`, mediaState);
       
       const roomName = `communication-${sessionId}`;
       
-      // Mettre à jour en base de données
+      // Mettre Ã  jour en base de donnÃ©es
       CommunicationSession.findOne({ sessionId: sessionId })
         .then(session => {
           if (session) {
@@ -1133,27 +1133,27 @@ io.on('connection', (socket) => {
             );
             if (participant) {
               participant.mediaState = { ...participant.mediaState, ...mediaState };
-              session.save().catch(err => console.error('❌ Erreur sauvegarde état média:', err));
+              session.save().catch(err => console.error('âŒ Erreur sauvegarde Ã©tat mÃ©dia:', err));
             }
           }
         })
-        .catch(err => console.error('❌ Erreur recherche session:', err));
+        .catch(err => console.error('âŒ Erreur recherche session:', err));
       
-      // ✅ CRITIQUE : Diffuser avec le bon événement et les bonnes données
+      // âœ… CRITIQUE : Diffuser avec le bon Ã©vÃ©nement et les bonnes donnÃ©es
       socket.to(roomName).emit('participant-media-updated', {
         peerId: peerId || socket.id,  // Le frontend attend peerId
         userId: userId || socket.userId,
         userName: userName || socket.userName || 'Utilisateur',  // Le frontend attend userName
-        mediaState: mediaState,  // Renommer state → mediaState pour le frontend
+        mediaState: mediaState,  // Renommer state â†’ mediaState pour le frontend
         timestamp: new Date().toISOString()
       });
       
     } catch (error) {
-      console.error('❌ Erreur media-state-changed:', error);
+      console.error('âŒ Erreur media-state-changed:', error);
     }
   });
 
-  // ===== MESSAGES DE CHAT - CORRIGÉ POUR LE FRONTEND =====
+  // ===== MESSAGES DE CHAT - CORRIGÃ‰ POUR LE FRONTEND =====
   socket.on('chat-message', async ({ sessionId, userId, userName, message, timestamp }) => {
     try {
       const roomName = `communication-${sessionId}`;
@@ -1165,13 +1165,13 @@ io.on('connection', (socket) => {
       
       if (message.length > 1000) {
         socket.emit('communication-error', {
-          message: 'Message trop long (max 1000 caractères)',
+          message: 'Message trop long (max 1000 caractÃ¨res)',
           code: 'MESSAGE_TOO_LONG'
         });
         return;
       }
       
-      // Créer l'objet message
+      // CrÃ©er l'objet message
       const messageObj = {
         userId: userId || socket.userId,
         userName: userName || socket.userName || 'Utilisateur',
@@ -1180,17 +1180,17 @@ io.on('connection', (socket) => {
         type: 'text'
       };
       
-      // ✅ CRITIQUE : Diffuser avec le bon événement
+      // âœ… CRITIQUE : Diffuser avec le bon Ã©vÃ©nement
       io.to(roomName).emit('chat-message', messageObj);
       
-      console.log(`💬 Message de ${messageObj.userName} dans ${sessionId}: ${message.substring(0, 50)}...`);
+      console.log(`ðŸ’¬ Message de ${messageObj.userName} dans ${sessionId}: ${message.substring(0, 50)}...`);
       
     } catch (error) {
-      console.error('❌ Erreur chat-message:', error);
+      console.error('âŒ Erreur chat-message:', error);
     }
   });
 
-  // ===== PARTAGE D'ÉCRAN =====
+  // ===== PARTAGE D'Ã‰CRAN =====
   socket.on('screen-share-start', ({ sessionId, streamId }) => {
     try {
       const roomName = `communication-${sessionId}`;
@@ -1201,10 +1201,10 @@ io.on('connection', (socket) => {
         timestamp: new Date().toISOString()
       });
       
-      console.log(`🖥️  Partage d'écran démarré par ${socket.userId} dans ${sessionId}`);
+      console.log(`ðŸ–¥ï¸  Partage d'Ã©cran dÃ©marrÃ© par ${socket.userId} dans ${sessionId}`);
       
     } catch (error) {
-      console.error('❌ Erreur screen-share-start:', error);
+      console.error('âŒ Erreur screen-share-start:', error);
     }
   });
 
@@ -1217,27 +1217,27 @@ io.on('connection', (socket) => {
         timestamp: new Date().toISOString()
       });
       
-      console.log(`🖥️  Partage d'écran arrêté par ${socket.userId} dans ${sessionId}`);
+      console.log(`ðŸ–¥ï¸  Partage d'Ã©cran arrÃªtÃ© par ${socket.userId} dans ${sessionId}`);
       
     } catch (error) {
-      console.error('❌ Erreur screen-share-stop:', error);
+      console.error('âŒ Erreur screen-share-stop:', error);
     }
   });
 
-  // ===== COMMANDES DE MODÉRATION =====
+  // ===== COMMANDES DE MODÃ‰RATION =====
   socket.on('moderation-command', async ({ sessionId, targetUserId, command, data }) => {
     try {
       const session = await CommunicationSession.findOne({ sessionId: sessionId });
       
       if (!session) {
         socket.emit('moderation-error', { 
-          message: 'Session non trouvée',
+          message: 'Session non trouvÃ©e',
           code: 'SESSION_NOT_FOUND'
         });
         return;
       }
       
-      // Vérifier que l'émetteur a les droits de modération
+      // VÃ©rifier que l'Ã©metteur a les droits de modÃ©ration
       const isAuthorized = session.moderators.some(
         m => m.userId.toString() === socket.userId
       ) || session.creator.toString() === socket.userId;
@@ -1253,7 +1253,7 @@ io.on('connection', (socket) => {
       const roomName = `communication-${sessionId}`;
       const targetSocketId = userSockets.get(targetUserId);
       
-      // Diffuser la commande à tous les participants
+      // Diffuser la commande Ã  tous les participants
       io.to(roomName).emit('moderation-action', {
         command,
         targetUserId,
@@ -1262,10 +1262,10 @@ io.on('connection', (socket) => {
         timestamp: new Date().toISOString()
       });
       
-      // Actions spécifiques selon la commande
+      // Actions spÃ©cifiques selon la commande
       switch (command) {
         case 'mute':
-          // Mettre à jour l'état en base de données
+          // Mettre Ã  jour l'Ã©tat en base de donnÃ©es
           const participant = session.participants.find(
             p => p.userId.toString() === targetUserId && !p.leftAt
           );
@@ -1291,26 +1291,26 @@ io.on('connection', (socket) => {
           if (targetSocketId) {
             io.to(targetSocketId).emit('removed-from-session', {
               removedBy: socket.userId,
-              reason: data.reason || 'Retiré par un modérateur',
+              reason: data.reason || 'RetirÃ© par un modÃ©rateur',
               timestamp: new Date().toISOString()
             });
             
-            // Faire quitter la room à l'utilisateur
+            // Faire quitter la room Ã  l'utilisateur
             const targetSocket = io.sockets.sockets.get(targetSocketId);
             if (targetSocket) {
               targetSocket.leave(roomName);
             }
           }
           
-          // Mettre à jour la base de données
+          // Mettre Ã  jour la base de donnÃ©es
           session.removeParticipant(targetUserId);
           
-          // Bannir si demandé
+          // Bannir si demandÃ©
           if (data.ban) {
             session.bannedParticipants.push({
               userId: targetUserId,
               bannedBy: socket.userId,
-              reason: data.reason || 'Banni par un modérateur',
+              reason: data.reason || 'Banni par un modÃ©rateur',
               duration: data.banDuration || 60
             });
           }
@@ -1340,10 +1340,10 @@ io.on('connection', (socket) => {
           break;
       }
       
-      console.log(`🛡️  Commande de modération ${command} par ${socket.userId} sur ${targetUserId} dans ${sessionId}`);
+      console.log(`ðŸ›¡ï¸  Commande de modÃ©ration ${command} par ${socket.userId} sur ${targetUserId} dans ${sessionId}`);
       
     } catch (error) {
-      console.error('❌ Erreur moderation-command:', error);
+      console.error('âŒ Erreur moderation-command:', error);
       socket.emit('moderation-error', { 
         message: 'Erreur serveur',
         code: 'SERVER_ERROR'
@@ -1360,12 +1360,12 @@ io.on('connection', (socket) => {
     });
   });
 
-  // ===== APPEL VIDÉO EXISTANT (TÉLÉCONSULTATION) =====
+  // ===== APPEL VIDÃ‰O EXISTANT (TÃ‰LÃ‰CONSULTATION) =====
   socket.on('call-user', async ({ doctorId, appointmentId, offer }) => {
     try {
       const caller = connectedUsers.get(socket.id);
       if (!caller) {
-        socket.emit('call-error', { message: 'Non authentifié' });
+        socket.emit('call-error', { message: 'Non authentifiÃ©' });
         return;
       }
 
@@ -1376,7 +1376,7 @@ io.on('connection', (socket) => {
       });
 
       if (!appointment) {
-        socket.emit('call-error', { message: 'Rendez-vous non trouvé' });
+        socket.emit('call-error', { message: 'Rendez-vous non trouvÃ©' });
         return;
       }
 
@@ -1389,7 +1389,7 @@ io.on('connection', (socket) => {
 
       if (isUnavailable) {
         socket.emit('call-error', { 
-          message: 'Le médecin est actuellement indisponible'
+          message: 'Le mÃ©decin est actuellement indisponible'
         });
         return;
       }
@@ -1407,7 +1407,7 @@ io.on('connection', (socket) => {
       const doctorSocketId = userSockets.get(doctorId);
       
       if (!doctorSocketId) {
-        socket.emit('call-error', { message: 'Médecin non connecté' });
+        socket.emit('call-error', { message: 'MÃ©decin non connectÃ©' });
         return;
       }
 
@@ -1422,26 +1422,26 @@ io.on('connection', (socket) => {
         offer
       });
 
-      console.log(`📞 Appel de ${caller.user.firstname} vers le docteur ${doctorId}`);
+      console.log(`ðŸ“ž Appel de ${caller.user.firstname} vers le docteur ${doctorId}`);
 
     } catch (error) {
-      console.error('❌ Erreur call-user:', error);
+      console.error('âŒ Erreur call-user:', error);
       socket.emit('call-error', { message: 'Erreur serveur' });
     }
   });
 
-  // ===== PATCH 3b: MÉDECIN ACCEPTE L'APPEL (AVEC SUIVI D'ÉTAT) =====
+  // ===== PATCH 3b: MÃ‰DECIN ACCEPTE L'APPEL (AVEC SUIVI D'Ã‰TAT) =====
   socket.on('accept-call', async ({ roomId, answer, callerId }) => {
     try {
       const doctor = connectedUsers.get(socket.id);
       if (!doctor || doctor.userType !== 'medecin') {
-        socket.emit('call-error', { message: 'Accès réservé aux médecins' });
+        socket.emit('call-error', { message: 'AccÃ¨s rÃ©servÃ© aux mÃ©decins' });
         return;
       }
 
       socket.join(roomId);
 
-      // PATCH 3b: Marquer le médecin comme "en consultation"
+      // PATCH 3b: Marquer le mÃ©decin comme "en consultation"
       doctorCallState.set(doctor.userId, { inCall: true, roomId });
       io.to(`dstatus-${doctor.userId}`).emit('doctor-status', {
         doctorId: doctor.userId,
@@ -1451,55 +1451,55 @@ io.on('connection', (socket) => {
       const callerSocketId = userSockets.get(callerId);
       if (callerSocketId) {
         io.to(callerSocketId).emit('call-accepted', { answer, roomId });
-        console.log(`✅ Appel accepté dans la room: ${roomId}`);
+        console.log(`âœ… Appel acceptÃ© dans la room: ${roomId}`);
       }
 
     } catch (error) {
-      console.error('❌ Erreur accept-call:', error);
+      console.error('âŒ Erreur accept-call:', error);
       socket.emit('call-error', { message: 'Erreur serveur' });
     }
   });
 
-  // ===== MÉDECIN REFUSE L'APPEL =====
+  // ===== MÃ‰DECIN REFUSE L'APPEL =====
   socket.on('reject-call', ({ callerId }) => {
     const callerSocketId = userSockets.get(callerId);
     if (callerSocketId) {
       io.to(callerSocketId).emit('call-rejected', {
-        message: 'Le médecin a refusé l\'appel'
+        message: 'Le mÃ©decin a refusÃ© l\'appel'
       });
-      console.log(`❌ Appel refusé pour: ${callerId}`);
+      console.log(`âŒ Appel refusÃ© pour: ${callerId}`);
     }
   });
 
-  // ===== PATCH 3c: FIN D'APPEL AVEC SAUVEGARDE DURÉE =====
+  // ===== PATCH 3c: FIN D'APPEL AVEC SAUVEGARDE DURÃ‰E =====
   socket.on('end-call', async ({ roomId, duration, appointmentId }) => {
     socket.to(roomId).emit('call-ended');
     socket.leave(roomId);
     global.roomSwitchState?.delete(roomId);
-    console.log(`📞 Appel terminé: ${roomId} — Durée: ${duration || 0}s`);
+    console.log(`ðŸ“ž Appel terminÃ©: ${roomId} â€” DurÃ©e: ${duration || 0}s`);
 
     if (appointmentId && duration > 0) {
       try {
-        // ✅ CORRECTION 3 : Sauvegarder la durée dans ConsultationReport
-        // (callDuration et callEndedAt ont été retirés d'Appointment.js)
+        // âœ… CORRECTION 3 : Sauvegarder la durÃ©e dans ConsultationReport
+        // (callDuration et callEndedAt ont Ã©tÃ© retirÃ©s d'Appointment.js)
         await ConsultationReport.findOneAndUpdate(
           { appointment: appointmentId },
           { $set: { callDuration: Math.round(duration), callEndedAt: new Date() } }
         );
 
-        // ✅ CORRECTION 4 : Passer le statut du RDV à 'in-progress'
-        // (le statut passera à 'completed' lors de la finalisation du rapport)
+        // âœ… CORRECTION 4 : Passer le statut du RDV Ã  'in-progress'
+        // (le statut passera Ã  'completed' lors de la finalisation du rapport)
         await Appointment.findByIdAndUpdate(appointmentId, {
           $set: { status: 'in-progress', updatedAt: new Date() }
         });
 
-        console.log(`⏱️ Durée sauvegardée dans ConsultationReport — RDV: ${appointmentId}, ${duration}s`);
+        console.log(`â±ï¸ DurÃ©e sauvegardÃ©e dans ConsultationReport â€” RDV: ${appointmentId}, ${duration}s`);
       } catch (err) {
-        console.error('❌ Erreur sauvegarde durée appel:', err.message);
+        console.error('âŒ Erreur sauvegarde durÃ©e appel:', err.message);
       }
     }
 
-    // PATCH 3c: Remettre le médecin à "online" s'il était celui qui raccroche
+    // PATCH 3c: Remettre le mÃ©decin Ã  "online" s'il Ã©tait celui qui raccroche
     const user = connectedUsers.get(socket.id);
     if (user?.userType === 'medecin') {
       doctorCallState.delete(user.userId);
@@ -1510,9 +1510,9 @@ io.on('connection', (socket) => {
     }
   });
 
-  // ===== PATCH 3d: TÉLÉCONSULTATION : call-seen =====
-  // Émis par DoctorCalling au moment où le médecin clique "Accepter"
-  // (et non à la simple réception de la notification)
+  // ===== PATCH 3d: TÃ‰LÃ‰CONSULTATION : call-seen =====
+  // Ã‰mis par DoctorCalling au moment oÃ¹ le mÃ©decin clique "Accepter"
+  // (et non Ã  la simple rÃ©ception de la notification)
   socket.on('call-seen', ({ callerId }) => {
     const callerSocketId = userSockets.get(callerId);
     if (callerSocketId) {
@@ -1520,12 +1520,12 @@ io.on('connection', (socket) => {
     }
   });
 
-  // ===== PATCH 3d: TÉLÉCONSULTATION : subscribe-doctor-status =====
-  // Le patient s'abonne au statut d'un médecin (online/in-call/offline)
+  // ===== PATCH 3d: TÃ‰LÃ‰CONSULTATION : subscribe-doctor-status =====
+  // Le patient s'abonne au statut d'un mÃ©decin (online/in-call/offline)
   socket.on('subscribe-doctor-status', ({ doctorId }) => {
     socket.join(`dstatus-${doctorId}`);
 
-    // Envoyer le statut courant immédiatement
+    // Envoyer le statut courant immÃ©diatement
     const isOnline  = !!userSockets.get(doctorId);
     const callState = doctorCallState.get(doctorId);
     const status    = isOnline && callState?.inCall ? 'in-call'
@@ -1535,7 +1535,7 @@ io.on('connection', (socket) => {
     socket.emit('doctor-status', { doctorId, status });
   });
 
-  // ===== ÉCHANGE DES CANDIDATS ICE =====
+  // ===== Ã‰CHANGE DES CANDIDATS ICE =====
   socket.on('ice-candidate', ({ roomId, candidate }) => {
   socket.to(roomId).emit('ice-candidate', { 
     candidate, 
@@ -1573,7 +1573,7 @@ io.on('connection', (socket) => {
       startedAt: now
     });
 
-    console.log(`🔁 Hot-Switch [${roomId}] -> ${targetMode.toUpperCase()} (${reason}) | id=${switchId}`);
+    console.log(`ðŸ” Hot-Switch [${roomId}] -> ${targetMode.toUpperCase()} (${reason}) | id=${switchId}`);
 
     io.to(roomId).emit('switch-mode', {
       roomId,
@@ -1615,31 +1615,31 @@ io.on('connection', (socket) => {
         inTransition: false
       });
     }
-    console.warn(`⚠️ Hot-Switch annulé [${roomId}] id=${switchId}: ${error}`);
+    console.warn(`âš ï¸ Hot-Switch annulÃ© [${roomId}] id=${switchId}: ${error}`);
     socket.to(roomId).emit('peer-switch-aborted', { roomId, switchId, error });
   });
 
-  // ===== HEARTBEAT GÉNÉRAL =====
+  // ===== HEARTBEAT GÃ‰NÃ‰RAL =====
   socket.on('heartbeat', () => {
     socket.emit('heartbeat-response', { timestamp: Date.now() });
   });
 
-  // ===== NOTIFICATION DES INDISPONIBILITÉS =====
+  // ===== NOTIFICATION DES INDISPONIBILITÃ‰S =====
   socket.on('subscribe-unavailabilities', (doctorId) => {
     socket.join(`unavailabilities-${doctorId}`);
-    console.log(`🔔 Socket ${socket.id} abonné aux indisponibilités du médecin ${doctorId}`);
+    console.log(`ðŸ”” Socket ${socket.id} abonnÃ© aux indisponibilitÃ©s du mÃ©decin ${doctorId}`);
   });
 
-  // ===== DÉCONNEXION =====
+  // ===== DÃ‰CONNEXION =====
   socket.on('disconnect', (reason) => {
-    console.log(`👋 Déconnexion ${socket.id} (main namespace): ${reason}`);
+    console.log(`ðŸ‘‹ DÃ©connexion ${socket.id} (main namespace): ${reason}`);
     const user = connectedUsers.get(socket.id);
     if (user) {
       userSockets.delete(user.userId);
       connectedUsers.delete(socket.id);
-      console.log(`🗑️  Utilisateur déconnecté: ${user.user.firstname} ${user.user.lastname}`);
+      console.log(`ðŸ—‘ï¸  Utilisateur dÃ©connectÃ©: ${user.user.firstname} ${user.user.lastname}`);
       
-      // PATCH 3e: Nettoyage statut médecin si déconnexion en cours de consultation
+      // PATCH 3e: Nettoyage statut mÃ©decin si dÃ©connexion en cours de consultation
       if (user.userType === 'medecin') {
         doctorCallState.delete(user.userId);
         io.to(`dstatus-${user.userId}`).emit('doctor-status', {
@@ -1672,11 +1672,11 @@ io.on('connection', (socket) => {
 });
 
 // =====================================================
-// ✅ ROUTES ADMIN AVEC STATS DE COMMUNICATION
+// âœ… ROUTES ADMIN AVEC STATS DE COMMUNICATION
 // =====================================================
 
 // @route   GET /api/admin/stats
-// @desc    Récupérer les statistiques admin enrichies (avec communication)
+// @desc    RÃ©cupÃ©rer les statistiques admin enrichies (avec communication)
 // @access  Private (Admin only)
 app.get('/api/admin/stats', authMiddleware, isAdmin, async (req, res) => {
   try {
@@ -1693,7 +1693,7 @@ app.get('/api/admin/stats', authMiddleware, isAdmin, async (req, res) => {
       todayAppointments,
       pendingAppointments,
       activeUnavailabilities,
-      // ✅ Nouvelles stats de communication
+      // âœ… Nouvelles stats de communication
       totalCommunicationSessions,
       activeCommunicationSessions,
       totalCommunicationParticipants,
@@ -1725,7 +1725,7 @@ app.get('/api/admin/stats', authMiddleware, isAdmin, async (req, res) => {
       }),
       Appointment.countDocuments({ status: 'pending' }),
       Unavailability.countDocuments({ endDate: { $gte: new Date() } }),
-      // ✅ Stats communication
+      // âœ… Stats communication
       CommunicationSession.countDocuments({ deletedAt: { $exists: false } }),
       CommunicationSession.countDocuments({ 
         status: 'active',
@@ -1769,7 +1769,7 @@ app.get('/api/admin/stats', authMiddleware, isAdmin, async (req, res) => {
         pendingAppointments,
         activeUnavailabilities,
         
-        // ✅ Stats Patient.js enrichies
+        // âœ… Stats Patient.js enrichies
         patientProfiles: {
           total: totalPatientProfiles,
           withAlerts: patientsWithAlerts,
@@ -1783,7 +1783,7 @@ app.get('/api/admin/stats', authMiddleware, isAdmin, async (req, res) => {
             : 0
         },
         
-        // ✅ Stats Communication
+        // âœ… Stats Communication
         communication: {
           totalSessions: totalCommunicationSessions,
           activeSessions: activeCommunicationSessions,
@@ -1802,13 +1802,13 @@ app.get('/api/admin/stats', authMiddleware, isAdmin, async (req, res) => {
         // Distribution
         genderDistribution,
         
-        // Calculs dérivés
+        // Calculs dÃ©rivÃ©s
         metrics: {
           patientsPerDoctor: totalDoctors > 0 ? (totalPatients / totalDoctors).toFixed(1) : 0,
           appointmentsPerPatient: totalPatients > 0 ? (totalAppointments / totalPatients).toFixed(1) : 0,
           profileCompleteness: totalPatientProfiles > 0 ? 
             Math.round(((patientsWithAlerts + patientsWithChronicConditions + patientsWithAllergies) / (totalPatientProfiles * 3)) * 100) : 0,
-          // ✅ Métriques communication
+          // âœ… MÃ©triques communication
           avgParticipantsPerSession: totalCommunicationSessions > 0 
             ? ((totalCommunicationParticipants[0]?.total || 0) / totalCommunicationSessions).toFixed(1)
             : 0,
@@ -1820,7 +1820,7 @@ app.get('/api/admin/stats', authMiddleware, isAdmin, async (req, res) => {
       timestamp: new Date().toISOString()
     });
   } catch (error) {
-    console.error('❌ Erreur stats admin:', error);
+    console.error('âŒ Erreur stats admin:', error);
     res.status(500).json({ 
       success: false,
       message: 'Erreur serveur',
@@ -1831,7 +1831,7 @@ app.get('/api/admin/stats', authMiddleware, isAdmin, async (req, res) => {
 });
 
 // @route   GET /api/admin/recent-communication-sessions
-// @desc    Récupérer les sessions de communication récentes
+// @desc    RÃ©cupÃ©rer les sessions de communication rÃ©centes
 // @access  Private (Admin only)
 app.get('/api/admin/recent-communication-sessions', authMiddleware, isAdmin, async (req, res) => {
   try {
@@ -1871,7 +1871,7 @@ app.get('/api/admin/recent-communication-sessions', authMiddleware, isAdmin, asy
       timestamp: new Date().toISOString()
     });
   } catch (error) {
-    console.error('❌ Erreur sessions communication récentes:', error);
+    console.error('âŒ Erreur sessions communication rÃ©centes:', error);
     res.status(500).json({ 
       success: false,
       message: 'Erreur serveur',
@@ -1881,7 +1881,7 @@ app.get('/api/admin/recent-communication-sessions', authMiddleware, isAdmin, asy
   }
 });
 
-// Routes admin existantes (inchangées)
+// Routes admin existantes (inchangÃ©es)
 app.get('/api/admin/recent-users', authMiddleware, isAdmin, async (req, res) => {
   try {
     const recentUsers = await User.find()
@@ -1896,7 +1896,7 @@ app.get('/api/admin/recent-users', authMiddleware, isAdmin, async (req, res) => 
       timestamp: new Date().toISOString()
     });
   } catch (error) {
-    console.error('❌ Erreur utilisateurs récents:', error);
+    console.error('âŒ Erreur utilisateurs rÃ©cents:', error);
     res.status(500).json({ 
       success: false,
       message: 'Erreur serveur',
@@ -1921,7 +1921,7 @@ app.get('/api/admin/recent-appointments', authMiddleware, isAdmin, async (req, r
       timestamp: new Date().toISOString()
     });
   } catch (error) {
-    console.error('❌ Erreur rendez-vous récents:', error);
+    console.error('âŒ Erreur rendez-vous rÃ©cents:', error);
     res.status(500).json({ 
       success: false,
       message: 'Erreur serveur',
@@ -1945,7 +1945,7 @@ app.get('/api/admin/recent-unavailabilities', authMiddleware, isAdmin, async (re
       timestamp: new Date().toISOString()
     });
   } catch (error) {
-    console.error('❌ Erreur indisponibilités récentes:', error);
+    console.error('âŒ Erreur indisponibilitÃ©s rÃ©centes:', error);
     res.status(500).json({ 
       success: false,
       message: 'Erreur serveur',
@@ -1994,7 +1994,7 @@ app.get('/api/admin/recent-patient-profiles', authMiddleware, isAdmin, async (re
       }
     });
   } catch (error) {
-    console.error('❌ Erreur profils patients récents:', error);
+    console.error('âŒ Erreur profils patients rÃ©cents:', error);
     res.status(500).json({ 
       success: false,
       message: 'Erreur serveur',
@@ -2005,7 +2005,7 @@ app.get('/api/admin/recent-patient-profiles', authMiddleware, isAdmin, async (re
 });
 
 // =====================================================
-// ✅ ROUTE HEALTH CHECK COMPLÈTE AVEC COMMUNICATION
+// âœ… ROUTE HEALTH CHECK COMPLÃˆTE AVEC COMMUNICATION
 // =====================================================
 
 app.get('/api/health', async (req, res) => {
@@ -2030,23 +2030,23 @@ app.get('/api/health', async (req, res) => {
       },
       environment: process.env.NODE_ENV || 'development',
       
-      // ✅ État complet des routes API
+      // âœ… Ã‰tat complet des routes API
       apiRoutes: {
-        auth: '✅ Active',
-        appointments: '✅ Active', 
-        users: '✅ Active',
-        messages: '✅ Active',
-        prescriptions: '✅ Active',
-        documents: '✅ Active',
-        unavailabilities: '✅ Active',
-        patients: '✅ Active',
-        communications: '✅ Active',
-        admin: '✅ Active',
-        health: '✅ Active',
-        webrtc: '✅ Active'
+        auth: 'âœ… Active',
+        appointments: 'âœ… Active', 
+        users: 'âœ… Active',
+        messages: 'âœ… Active',
+        prescriptions: 'âœ… Active',
+        documents: 'âœ… Active',
+        unavailabilities: 'âœ… Active',
+        patients: 'âœ… Active',
+        communications: 'âœ… Active',
+        admin: 'âœ… Active',
+        health: 'âœ… Active',
+        webrtc: 'âœ… Active'
       },
       
-      // ✅ Statistiques complètes de la base de données
+      // âœ… Statistiques complÃ¨tes de la base de donnÃ©es
       databaseStats: {
         totalUsers: await User.countDocuments(),
         totalPatients: await User.countDocuments({ userType: 'patient' }),
@@ -2056,7 +2056,7 @@ app.get('/api/health', async (req, res) => {
         totalUnavailabilities: await Unavailability.countDocuments(),
         totalCommunicationSessions: await CommunicationSession.countDocuments({ deletedAt: { $exists: false } }),
         
-        // ✅ Stats Patient.js détaillées
+        // âœ… Stats Patient.js dÃ©taillÃ©es
         patientProfiles: {
           total: await Patient.countDocuments({ isActive: true }),
           withAlerts: await Patient.countDocuments({ 
@@ -2073,7 +2073,7 @@ app.get('/api/health', async (req, res) => {
           })
         },
         
-        // ✅ Stats Communication détaillées
+        // âœ… Stats Communication dÃ©taillÃ©es
         communication: {
           activeSessions: await CommunicationSession.countDocuments({ 
             status: 'active',
@@ -2094,7 +2094,7 @@ app.get('/api/health', async (req, res) => {
         }
       },
       
-      // ✅ Features disponibles
+      // âœ… Features disponibles
       features: {
         // Core features
         videoCalls: true,
@@ -2110,38 +2110,38 @@ app.get('/api/health', async (req, res) => {
         realTimeNotifications: true,
         dataExport: true,
         
-        // ✅ Communication module features
+        // âœ… Communication module features
         communicationModule: {
-          manyToMany: '✅ Communications many-to-many',
-          videoConferencing: '✅ Appels vidéo/audio',
-          screenSharing: '✅ Partage d\'écran',
-          groupChat: '✅ Messagerie temps réel',
-          moderation: '✅ Outils de modération',
-          scheduling: '✅ Sessions programmées',
-          webRTC: '✅ Intégration WebRTC',
-          scalability: '✅ Architecture scalable',
-          isolation: '✅ Module isolé et indépendant',
-          dedicatedNamespace: '✅ Namespace /communications dédié',
-          smartExpiration: '✅ Expiration intelligente (active → paused → ended)'
+          manyToMany: 'âœ… Communications many-to-many',
+          videoConferencing: 'âœ… Appels vidÃ©o/audio',
+          screenSharing: 'âœ… Partage d\'Ã©cran',
+          groupChat: 'âœ… Messagerie temps rÃ©el',
+          moderation: 'âœ… Outils de modÃ©ration',
+          scheduling: 'âœ… Sessions programmÃ©es',
+          webRTC: 'âœ… IntÃ©gration WebRTC',
+          scalability: 'âœ… Architecture scalable',
+          isolation: 'âœ… Module isolÃ© et indÃ©pendant',
+          dedicatedNamespace: 'âœ… Namespace /communications dÃ©diÃ©',
+          smartExpiration: 'âœ… Expiration intelligente (active â†’ paused â†’ ended)'
         }
       },
       
-      // ✅ Middleware actifs
+      // âœ… Middleware actifs
       middleware: {
-        authMiddleware: '✅ Active',
-        roleMiddleware: '✅ Active',
-        communicationMiddleware: '✅ Active',
-        logAccess: '✅ Active',
-        cors: '✅ Active'
+        authMiddleware: 'âœ… Active',
+        roleMiddleware: 'âœ… Active',
+        communicationMiddleware: 'âœ… Active',
+        logAccess: 'âœ… Active',
+        cors: 'âœ… Active'
       },
       
-      // ✅ Socket.io status
+      // âœ… Socket.io status
       socketio: {
         totalConnections: connectedUsers.size,
         communicationRooms: communicationRooms.size,
         namespaces: {
-          main: '✅ Active',
-          communications: '✅ Active'
+          main: 'âœ… Active',
+          communications: 'âœ… Active'
         },
         adapter: 'default',
         redisAdapter: 'optional'
@@ -2150,13 +2150,13 @@ app.get('/api/health', async (req, res) => {
 
     if (mongoose.connection.readyState !== 1) {
       healthCheck.status = 'DEGRADED';
-      healthCheck.message = 'Base de données déconnectée';
+      healthCheck.message = 'Base de donnÃ©es dÃ©connectÃ©e';
       healthCheck.databaseStats = 'Unavailable';
     }
 
     res.json(healthCheck);
   } catch (error) {
-    console.error('❌ Erreur health check:', error);
+    console.error('âŒ Erreur health check:', error);
     res.status(500).json({
       status: 'ERROR',
       timestamp: new Date().toISOString(),
@@ -2168,19 +2168,19 @@ app.get('/api/health', async (req, res) => {
 });
 
 // =====================================================
-// ✅ ROUTE DE TEST POUR LE MODULE DE COMMUNICATION
+// âœ… ROUTE DE TEST POUR LE MODULE DE COMMUNICATION
 // =====================================================
 
 app.get('/api/communications/test', async (req, res) => {
   try {
     res.json({
       success: true,
-      message: '✅ Module de communication temps réel opérationnel !',
+      message: 'âœ… Module de communication temps rÃ©el opÃ©rationnel !',
       version: '3.3.0',
       timestamp: new Date().toISOString(),
       namespaces: {
-        main: '/ - Fonctionnalités principales',
-        communications: '/communications - Communications dédiées'
+        main: '/ - FonctionnalitÃ©s principales',
+        communications: '/communications - Communications dÃ©diÃ©es'
       },
       endpoints: {
         createSession: 'POST /api/communications/sessions',
@@ -2202,9 +2202,9 @@ app.get('/api/communications/test', async (req, res) => {
           joinRoom: 'join-communication-room',
           leaveRoom: 'leave-communication-room',
           webrtcSignal: 'webrtc-signal',
-          // ✅ ÉVÉNEMENTS CORRIGÉS
-          mediaState: 'media-state-changed',  // CORRIGÉ
-          chatMessage: 'chat-message',        // CORRIGÉ
+          // âœ… Ã‰VÃ‰NEMENTS CORRIGÃ‰S
+          mediaState: 'media-state-changed',  // CORRIGÃ‰
+          chatMessage: 'chat-message',        // CORRIGÃ‰
           screenShare: 'screen-share-start / screen-share-stop',
           moderation: 'moderation-command',
           heartbeat: 'communication-heartbeat'
@@ -2254,16 +2254,16 @@ app.get('/api/communications/test', async (req, res) => {
         communicationRooms: communicationRooms.size
       },
       integrationStatus: {
-        existingModules: '✅ Non impactés',
-        database: '✅ Collections séparées',
-        middleware: '✅ Indépendant',
-        socketIo: '✅ Namespaces séparés',
-        scalability: '✅ Prêt pour production',
-        dedicatedNamespace: '✅ /communications actif'
+        existingModules: 'âœ… Non impactÃ©s',
+        database: 'âœ… Collections sÃ©parÃ©es',
+        middleware: 'âœ… IndÃ©pendant',
+        socketIo: 'âœ… Namespaces sÃ©parÃ©s',
+        scalability: 'âœ… PrÃªt pour production',
+        dedicatedNamespace: 'âœ… /communications actif'
       }
     });
   } catch (error) {
-    console.error('❌ Erreur test communication:', error);
+    console.error('âŒ Erreur test communication:', error);
     res.status(500).json({
       success: false,
       message: 'Erreur serveur',
@@ -2272,7 +2272,7 @@ app.get('/api/communications/test', async (req, res) => {
   }
 });
 
-// Routes de test existantes (inchangées)
+// Routes de test existantes (inchangÃ©es)
 app.get('/api/patients/test', authMiddleware, async (req, res) => {
   try {
     const user = await User.findById(req.user.id).select('-password');
@@ -2280,14 +2280,14 @@ app.get('/api/patients/test', authMiddleware, async (req, res) => {
     if (!user) {
       return res.status(404).json({ 
         success: false,
-        message: 'Utilisateur non trouvé',
+        message: 'Utilisateur non trouvÃ©',
         code: 'USER_NOT_FOUND'
       });
     }
 
     const response = {
       success: true,
-      message: '✅ API Patients complètement fonctionnelle !',
+      message: 'âœ… API Patients complÃ¨tement fonctionnelle !',
       user: {
         id: user._id,
         name: `${user.firstname} ${user.lastname}`,
@@ -2298,7 +2298,7 @@ app.get('/api/patients/test', authMiddleware, async (req, res) => {
       
       timestamp: new Date().toISOString(),
       
-      // ✅ Nouvelle section communication pour les utilisateurs
+      // âœ… Nouvelle section communication pour les utilisateurs
       availableCommunicationFeatures: {
         canCreateSessions: ['medecin', 'admin', 'patient'].includes(user.userType),
         canJoinSessions: true,
@@ -2316,7 +2316,7 @@ app.get('/api/patients/test', authMiddleware, async (req, res) => {
     res.json(response);
 
   } catch (error) {
-    console.error('❌ Erreur test profils patients:', error);
+    console.error('âŒ Erreur test profils patients:', error);
     res.status(500).json({ 
       success: false,
       message: 'Erreur serveur',
@@ -2333,7 +2333,7 @@ app.get('/api/unavailabilities/test', authMiddleware, isDoctor, async (req, res)
     
     res.json({
       success: true,
-      message: '✅ Route indisponibilités fonctionnelle !',
+      message: 'âœ… Route indisponibilitÃ©s fonctionnelle !',
       user: {
         id: user._id,
         name: `${user.firstname} ${user.lastname}`,
@@ -2342,16 +2342,16 @@ app.get('/api/unavailabilities/test', authMiddleware, isDoctor, async (req, res)
       },
       timestamp: new Date().toISOString(),
       
-      // ✅ Informations de débogage
+      // âœ… Informations de dÃ©bogage
       debug: {
-        database: mongoose.connection.readyState === 1 ? '✅ Connected' : '❌ Disconnected',
+        database: mongoose.connection.readyState === 1 ? 'âœ… Connected' : 'âŒ Disconnected',
         unavailabilityCount: await Unavailability.countDocuments(),
         doctorUnavailabilities: await Unavailability.countDocuments({ doctor: user._id }),
         futureUnavailabilities: await Unavailability.countDocuments({ 
           doctor: user._id, 
           endDate: { $gte: new Date() } 
         }),
-        // ✅ Ajout des stats communication
+        // âœ… Ajout des stats communication
         communicationStats: {
           totalSessions: await CommunicationSession.countDocuments({ deletedAt: { $exists: false } }),
           doctorSessions: await CommunicationSession.countDocuments({ 
@@ -2364,7 +2364,7 @@ app.get('/api/unavailabilities/test', authMiddleware, isDoctor, async (req, res)
       }
     });
   } catch (error) {
-    console.error('❌ Erreur test indisponibilités:', error);
+    console.error('âŒ Erreur test indisponibilitÃ©s:', error);
     res.status(500).json({ 
       success: false,
       message: 'Erreur serveur',
@@ -2376,7 +2376,7 @@ app.get('/api/unavailabilities/test', authMiddleware, isDoctor, async (req, res)
 });
 
 // =====================================================
-// ✅ ROUTE DE STATUT WEBCAM/WEBCRTC COMPLÈTE
+// âœ… ROUTE DE STATUT WEBCAM/WEBCRTC COMPLÃˆTE
 // =====================================================
 
 app.get('/api/webrtc/status', (req, res) => {
@@ -2387,7 +2387,7 @@ app.get('/api/webrtc/status', (req, res) => {
     speciality: u.user.speciality,
     socketId: u.socketId,
     connectedSince: new Date().toISOString(),
-    // ✅ Ajout des informations de communication
+    // âœ… Ajout des informations de communication
     inCommunicationRooms: Array.from(communicationRooms.entries())
       .filter(([roomName, sockets]) => sockets.has(u.socketId))
       .map(([roomName]) => roomName.replace('communication-', ''))
@@ -2414,8 +2414,8 @@ app.get('/api/webrtc/status', (req, res) => {
       totalSessions: communicationRoomsList.length,
       activeParticipants: communicationRoomsList.reduce((sum, room) => sum + room.participantCount, 0),
       namespaces: {
-        main: '✅ Active',
-        communications: '✅ Active'
+        main: 'âœ… Active',
+        communications: 'âœ… Active'
       }
     },
     rooms: io.sockets.adapter.rooms.size,
@@ -2426,7 +2426,7 @@ app.get('/api/webrtc/status', (req, res) => {
       realTimeMessaging: true,
       notifications: true,
       reconnection: true,
-      // ✅ Features communication
+      // âœ… Features communication
       manyToManyCommunication: true,
       screenSharing: true,
       groupChat: true,
@@ -2438,7 +2438,7 @@ app.get('/api/webrtc/status', (req, res) => {
   });
 });
 
-// Routes existantes simplifiées pour le démarrage
+// Routes existantes simplifiÃ©es pour le dÃ©marrage
 app.get('/api/doctors/:doctorId/availability', authMiddleware, async (req, res) => {
   try {
     const { doctorId } = req.params;
@@ -2447,7 +2447,7 @@ app.get('/api/doctors/:doctorId/availability', authMiddleware, async (req, res) 
     if (!doctor || doctor.userType !== 'medecin') {
       return res.status(404).json({ 
         success: false,
-        message: 'Médecin non trouvé'
+        message: 'MÃ©decin non trouvÃ©'
       });
     }
     
@@ -2457,10 +2457,10 @@ app.get('/api/doctors/:doctorId/availability', authMiddleware, async (req, res) 
       doctorName: `${doctor.firstname} ${doctor.lastname}`,
       speciality: doctor.speciality,
       isAvailable: true,
-      message: 'Médecin disponible'
+      message: 'MÃ©decin disponible'
     });
   } catch (error) {
-    console.error('❌ Erreur vérification disponibilité:', error);
+    console.error('âŒ Erreur vÃ©rification disponibilitÃ©:', error);
     res.status(500).json({ 
       success: false,
       message: 'Erreur serveur'
@@ -2486,7 +2486,7 @@ app.get('/api/sync/doctor-data', authMiddleware, async (req, res) => {
       timestamp: new Date().toISOString()
     });
   } catch (error) {
-    console.error('❌ Erreur synchronisation données:', error);
+    console.error('âŒ Erreur synchronisation donnÃ©es:', error);
     res.status(500).json({ 
       success: false,
       message: 'Erreur serveur'
@@ -2495,7 +2495,7 @@ app.get('/api/sync/doctor-data', authMiddleware, async (req, res) => {
 });
 
 // =====================================================
-// ✅ ROUTES GÉNÉRALES AVEC MISE À JOUR
+// âœ… ROUTES GÃ‰NÃ‰RALES AVEC MISE Ã€ JOUR
 // =====================================================
 
 async function resetAdmin() {
@@ -2503,17 +2503,17 @@ async function resetAdmin() {
     const adminEmail = process.env.ADMIN_EMAIL || 'admin@karangue.com';
     const adminPassword = process.env.ADMIN_PASSWORD || 'admin123';
 
-    // ✅ MIGRATION : tous les comptes existants sans emailVerified
-    // sont considérés comme vérifiés (ils existaient avant cette fonctionnalité)
+    // âœ… MIGRATION : tous les comptes existants sans emailVerified
+    // sont considÃ©rÃ©s comme vÃ©rifiÃ©s (ils existaient avant cette fonctionnalitÃ©)
     const migrated = await User.updateMany(
       { emailVerified: { $exists: false } },
       { $set: { emailVerified: true, verificationToken: null, verificationTokenExpiry: null } }
     );
     if (migrated.modifiedCount > 0) {
-      console.log(`🔄 Migration : ${migrated.modifiedCount} compte(s) marqué(s) comme vérifié(s)`);
+      console.log(`ðŸ”„ Migration : ${migrated.modifiedCount} compte(s) marquÃ©(s) comme vÃ©rifiÃ©(s)`);
     }
 
-    // ✅ S'assurer que l'admin existant est toujours vérifié
+    // âœ… S'assurer que l'admin existant est toujours vÃ©rifiÃ©
     await User.updateOne(
       { email: adminEmail },
       { $set: { emailVerified: true } }
@@ -2521,7 +2521,7 @@ async function resetAdmin() {
 
     const existingAdmin = await User.findOne({ email: adminEmail });
     if (existingAdmin) {
-      console.log(`✅ Admin déjà existant: ${adminEmail}`);
+      console.log(`âœ… Admin dÃ©jÃ  existant: ${adminEmail}`);
       return;
     }
 
@@ -2535,39 +2535,39 @@ async function resetAdmin() {
       password: hashedPassword,
       userType: 'admin',
       phone: '+221 77 123 45 67',
-      address: 'Dakar, Sénégal',
-      emailVerified: true, // ✅ L'admin n'a pas besoin de vérifier son email
+      address: 'Dakar, SÃ©nÃ©gal',
+      emailVerified: true, // âœ… L'admin n'a pas besoin de vÃ©rifier son email
     });
 
     await admin.save();
-    console.log(`✅ Admin créé avec succès : ${adminEmail}`);
+    console.log(`âœ… Admin crÃ©Ã© avec succÃ¨s : ${adminEmail}`);
   } catch (err) {
-    console.error('❌ Erreur lors de la création de l\'admin :', err);
+    console.error('âŒ Erreur lors de la crÃ©ation de l\'admin :', err);
   }
 }
 
 // =====================================================
-// ✅ ROUTE RACINE COMPLÈTE AVEC COMMUNICATION
+// âœ… ROUTE RACINE COMPLÃˆTE AVEC COMMUNICATION
 // =====================================================
 
 app.get('/', (req, res) => {
   res.json({ 
-    message: '🚀 API Karangue 3.3.0 - Système médical complet avec expiration intelligente des sessions',
+    message: 'ðŸš€ API Karangue 3.3.0 - SystÃ¨me mÃ©dical complet avec expiration intelligente des sessions',
     version: '3.3.0',
     status: 'online',
     timestamp: new Date().toISOString(),
     connectedUsers: connectedUsers.size,
     activeCommunicationRooms: communicationRooms.size,
     
-    // ✅ Documentation complète
+    // âœ… Documentation complÃ¨te
     documentation: {
-      quickStart: '/api/health pour vérifier l\'état du système',
-      patientDocs: '/api/patients/test pour documentation complète Patient.js',
+      quickStart: '/api/health pour vÃ©rifier l\'Ã©tat du systÃ¨me',
+      patientDocs: '/api/patients/test pour documentation complÃ¨te Patient.js',
       communicationDocs: '/api/communications/test pour documentation communication',
       adminDocs: '/api/admin/stats pour dashboard administrateur'
     },
     
-    // ✅ Endpoints principaux
+    // âœ… Endpoints principaux
     endpoints: {
       auth: '/api/auth',
       appointments: '/api/appointments',
@@ -2588,29 +2588,29 @@ app.get('/', (req, res) => {
       }
     },
     
-    // ✅ Fonctionnalités principales
+    // âœ… FonctionnalitÃ©s principales
     features: {
       core: {
-        videoCalls: '✅ WebRTC avec Socket.io (COMPATIBLE FRONTEND)',
-        messaging: '✅ Messagerie en temps réel (COMPATIBLE FRONTEND)',
-        appointments: '✅ Gestion complète des rendez-vous',
-        prescriptions: '✅ Ordonnances médicales',
-        documents: '✅ Gestion des documents médicaux'
+        videoCalls: 'âœ… WebRTC avec Socket.io (COMPATIBLE FRONTEND)',
+        messaging: 'âœ… Messagerie en temps rÃ©el (COMPATIBLE FRONTEND)',
+        appointments: 'âœ… Gestion complÃ¨te des rendez-vous',
+        prescriptions: 'âœ… Ordonnances mÃ©dicales',
+        documents: 'âœ… Gestion des documents mÃ©dicaux'
       },
       communicationModule: {
-        dedicatedNamespace: '✅ Namespace /communications dédié',
-        manyToMany: '✅ Communications many-to-many',
-        videoConferencing: '✅ Appels vidéo/audio multi-participants (COMPATIBLE)',
-        screenSharing: '✅ Partage d\'écran en temps réel',
-        groupChat: '✅ Chat intégré aux sessions (COMPATIBLE)',
-        moderationTools: '✅ Outils de modération avancés',
-        sessionScheduling: '✅ Sessions programmées',
-        accessControl: '✅ Contrôle d\'accès granulaire',
-        smartExpiration: '✅ Expiration intelligente (30s grace / 10min pause / 1h max)'
+        dedicatedNamespace: 'âœ… Namespace /communications dÃ©diÃ©',
+        manyToMany: 'âœ… Communications many-to-many',
+        videoConferencing: 'âœ… Appels vidÃ©o/audio multi-participants (COMPATIBLE)',
+        screenSharing: 'âœ… Partage d\'Ã©cran en temps rÃ©el',
+        groupChat: 'âœ… Chat intÃ©grÃ© aux sessions (COMPATIBLE)',
+        moderationTools: 'âœ… Outils de modÃ©ration avancÃ©s',
+        sessionScheduling: 'âœ… Sessions programmÃ©es',
+        accessControl: 'âœ… ContrÃ´le d\'accÃ¨s granulaire',
+        smartExpiration: 'âœ… Expiration intelligente (30s grace / 10min pause / 1h max)'
       }
     },
     
-    // ✅ Statistiques rapides
+    // âœ… Statistiques rapides
     quickStats: {
       connectedUsers: connectedUsers.size,
       communicationRooms: communicationRooms.size,
@@ -2622,13 +2622,13 @@ app.get('/', (req, res) => {
 });
 
 // =====================================================
-// ✅ ROUTES PROTÉGÉES AVEC MIDDLEWARE DE RÔLE
+// âœ… ROUTES PROTÃ‰GÃ‰ES AVEC MIDDLEWARE DE RÃ”LE
 // =====================================================
 
 app.get('/api/protected', authMiddleware, (req, res) => {
   res.json({ 
     success: true,
-    message: `Bienvenue ${req.user.userType} ✅`,
+    message: `Bienvenue ${req.user.userType} âœ…`,
     user: {
       id: req.user.id,
       userType: req.user.userType
@@ -2638,7 +2638,7 @@ app.get('/api/protected', authMiddleware, (req, res) => {
       videoCalls: req.user.userType === 'patient' || req.user.userType === 'medecin',
       patientProfiles: req.user.userType === 'patient' || req.user.userType === 'medecin' || req.user.userType === 'admin',
       adminDashboard: req.user.userType === 'admin',
-      // ✅ Ajout des fonctionnalités communication
+      // âœ… Ajout des fonctionnalitÃ©s communication
       communication: {
         canCreateSessions: true,
         canJoinSessions: true,
@@ -2653,7 +2653,7 @@ app.get('/api/protected', authMiddleware, (req, res) => {
 app.get('/api/admin/only', authMiddleware, isAdmin, (req, res) => {
   res.json({ 
     success: true,
-    message: 'Bienvenue Admin 🚀 Accès complet autorisé.',
+    message: 'Bienvenue Admin ðŸš€ AccÃ¨s complet autorisÃ©.',
     timestamp: new Date().toISOString(),
     permissions: {
       viewAllUsers: true,
@@ -2662,7 +2662,7 @@ app.get('/api/admin/only', authMiddleware, isAdmin, (req, res) => {
       managePatientProfiles: true,
       accessAdminDashboard: true,
       systemConfiguration: true,
-      // ✅ Ajout des permissions communication
+      // âœ… Ajout des permissions communication
       communicationAdmin: {
         viewAllSessions: true,
         terminateAnySession: true,
@@ -2688,12 +2688,12 @@ app.get('/api/auth/me', authMiddleware, async (req, res) => {
     if (!user) {
       return res.status(404).json({ 
         success: false,
-        message: 'Utilisateur non trouvé',
+        message: 'Utilisateur non trouvÃ©',
         code: 'USER_NOT_FOUND'
       });
     }
     
-    // ✅ Ajouter les infos du profil patient si c'est un patient
+    // âœ… Ajouter les infos du profil patient si c'est un patient
     let patientProfile = null;
     if (user.userType === 'patient') {
       patientProfile = await Patient.findOne({ 
@@ -2704,7 +2704,7 @@ app.get('/api/auth/me', authMiddleware, async (req, res) => {
       .populate('primaryDoctor', 'firstname lastname speciality');
     }
     
-    // ✅ Ajouter les infos médecin si c'est un médecin
+    // âœ… Ajouter les infos mÃ©decin si c'est un mÃ©decin
     let doctorInfo = null;
     if (user.userType === 'medecin') {
       const [patientCount, appointmentCount, communicationSessions] = await Promise.all([
@@ -2721,7 +2721,7 @@ app.get('/api/auth/me', authMiddleware, async (req, res) => {
       };
     }
     
-    // ✅ Ajouter les stats de communication
+    // âœ… Ajouter les stats de communication
     let communicationStats = null;
     const [createdSessions, participatingSessions] = await Promise.all([
       CommunicationSession.countDocuments({ 
@@ -2754,7 +2754,7 @@ app.get('/api/auth/me', authMiddleware, async (req, res) => {
       timestamp: new Date().toISOString()
     });
   } catch (err) {
-    console.error('❌ Erreur récupération utilisateur:', err.message);
+    console.error('âŒ Erreur rÃ©cupÃ©ration utilisateur:', err.message);
     res.status(500).json({ 
       success: false,
       message: 'Erreur serveur',
@@ -2765,14 +2765,14 @@ app.get('/api/auth/me', authMiddleware, async (req, res) => {
 });
 
 // =====================================================
-// ✅ GESTION DES ERREURS GLOBALES
+// âœ… GESTION DES ERREURS GLOBALES
 // =====================================================
 
-// Middleware pour les routes non trouvées
+// Middleware pour les routes non trouvÃ©es
 app.use((req, res, next) => {
   res.status(404).json({
     success: false,
-    message: `Route ${req.originalUrl} non trouvée`,
+    message: `Route ${req.originalUrl} non trouvÃ©e`,
     code: 'ROUTE_NOT_FOUND',
     method: req.method,
     timestamp: new Date().toISOString(),
@@ -2796,7 +2796,7 @@ app.use((req, res, next) => {
 
 // Middleware pour les erreurs globales
 app.use((err, req, res, next) => {
-  console.error('❌ Erreur globale:', err.message);
+  console.error('âŒ Erreur globale:', err.message);
   
   const statusCode = err.statusCode || 500;
   const message = err.message || 'Erreur interne du serveur';
@@ -2813,72 +2813,72 @@ app.use((err, req, res, next) => {
 });
 
 // =====================================================
-// ✅ DÉMARRAGE DU SERVEUR AVEC ANNONCE COMMUNICATION
+// âœ… DÃ‰MARRAGE DU SERVEUR AVEC ANNONCE COMMUNICATION
 // =====================================================
 
 server.listen(port, () => {
   console.log(`
 ============================================================
-🚀 KARANGUE MEDICAL API v3.3.0 - EXPIRATION INTELLIGENTE
+ðŸš€ KARANGUE MEDICAL API v3.3.0 - EXPIRATION INTELLIGENTE
 ============================================================
-📡 Port: ${port}
-🌐 Environnement: ${process.env.NODE_ENV || 'development'}
-🗄️  Base de données: ${mongoose.connection.name || 'Karangue'}
-⏰ Démarrage: ${new Date().toLocaleString()}
+ðŸ“¡ Port: ${port}
+ðŸŒ Environnement: ${process.env.NODE_ENV || 'development'}
+ðŸ—„ï¸  Base de donnÃ©es: ${mongoose.connection.name || 'Karangue'}
+â° DÃ©marrage: ${new Date().toLocaleString()}
 ============================================================
 
-🎯 NOUVEAUTÉS V3.3.0 :
-   🔄 Grace period de 30s pour les rechargements de page (F5)
-   ⏸️  Système à deux niveaux : active → paused → ended
-   🔗 Délais différenciés selon le type de session
-   ⚡ Expiration link_only : 30 min (plus agressif)
-   🏥 Expiration générale : 1h en pause
-   ⚰️ Expiration max absolue : 7 jours
-   📊 endedReason pour le debugging
+ðŸŽ¯ NOUVEAUTÃ‰S V3.3.0 :
+   ðŸ”„ Grace period de 30s pour les rechargements de page (F5)
+   â¸ï¸  SystÃ¨me Ã  deux niveaux : active â†’ paused â†’ ended
+   ðŸ”— DÃ©lais diffÃ©renciÃ©s selon le type de session
+   âš¡ Expiration link_only : 30 min (plus agressif)
+   ðŸ¥ Expiration gÃ©nÃ©rale : 1h en pause
+   âš°ï¸ Expiration max absolue : 7 jours
+   ðŸ“Š endedReason pour le debugging
 
-📊 CONFIGURATION EXPIRATION :
-   ⏱️  Grace period F5: 30s
-   ⏸️  Pause après: 10min sans participants
-   🔗 Expiration link_only: 30min en pause
-   🏥 Expiration générale: 1h en pause
-   ⚰️ Expiration max: 7 jours
+ðŸ“Š CONFIGURATION EXPIRATION :
+   â±ï¸  Grace period F5: 30s
+   â¸ï¸  Pause aprÃ¨s: 10min sans participants
+   ðŸ”— Expiration link_only: 30min en pause
+   ðŸ¥ Expiration gÃ©nÃ©rale: 1h en pause
+   âš°ï¸ Expiration max: 7 jours
 
-🎯 NAMESPACE DÉDIÉ : /communications
-   🔗 Many-to-many communications optimisées
-   📹 Appels vidéo/audio multi-participants
-   🖥️  Partage d'écran
-   💬 Chat intégré
-   🛡️  Outils de modération
-   📡 Namespace séparé pour scalabilité
+ðŸŽ¯ NAMESPACE DÃ‰DIÃ‰ : /communications
+   ðŸ”— Many-to-many communications optimisÃ©es
+   ðŸ“¹ Appels vidÃ©o/audio multi-participants
+   ðŸ–¥ï¸  Partage d'Ã©cran
+   ðŸ’¬ Chat intÃ©grÃ©
+   ðŸ›¡ï¸  Outils de modÃ©ration
+   ðŸ“¡ Namespace sÃ©parÃ© pour scalabilitÃ©
    
-✅ CORRECTIONS CRITIQUES APPLIQUÉES :
-   🔄 media-state-update → media-state-changed
-   🔄 communication-message → chat-message
-   🔄 new-communication-message → chat-message
-   🔄 Événements diffusés compatibles frontend
-   🔄 Ajout de userName sur les sockets
-   🔄 Suivi d'état des médecins (online/in-call/offline)
-   🔄 Sauvegarde durée des appels dans Appointment
+âœ… CORRECTIONS CRITIQUES APPLIQUÃ‰ES :
+   ðŸ”„ media-state-update â†’ media-state-changed
+   ðŸ”„ communication-message â†’ chat-message
+   ðŸ”„ new-communication-message â†’ chat-message
+   ðŸ”„ Ã‰vÃ©nements diffusÃ©s compatibles frontend
+   ðŸ”„ Ajout de userName sur les sockets
+   ðŸ”„ Suivi d'Ã©tat des mÃ©decins (online/in-call/offline)
+   ðŸ”„ Sauvegarde durÃ©e des appels dans Appointment
 
-📊 ENDPOINTS DE MONITORING :
-   📈 Health Check: http://localhost:${port}/api/health
-   👑 Dashboard Admin: http://localhost:${port}/api/admin/stats
-   👤 Profils Patients: http://localhost:${port}/api/patients/test
-   📞 Module Communication: http://localhost:${port}/api/communications/test
+ðŸ“Š ENDPOINTS DE MONITORING :
+   ðŸ“ˆ Health Check: http://localhost:${port}/api/health
+   ðŸ‘‘ Dashboard Admin: http://localhost:${port}/api/admin/stats
+   ðŸ‘¤ Profils Patients: http://localhost:${port}/api/patients/test
+   ðŸ“ž Module Communication: http://localhost:${port}/api/communications/test
 
-🔗 Frontend: ${process.env.FRONTEND_URL || 'http://localhost:3000'}
-🔌 Socket.io Namespaces:
+ðŸ”— Frontend: ${process.env.FRONTEND_URL || 'http://localhost:3000'}
+ðŸ”Œ Socket.io Namespaces:
    - / (principal)
-   - /communications (dédié)
+   - /communications (dÃ©diÃ©)
 
 ============================================================
 
-✅ SERVEUR PRÊT ! COMPATIBILITÉ FRONTEND/BACKEND ÉTABLIE
-   - Événements Socket.io synchronisés
-   - Micro/caméra synchronisés entre participants
+âœ… SERVEUR PRÃŠT ! COMPATIBILITÃ‰ FRONTEND/BACKEND Ã‰TABLIE
+   - Ã‰vÃ©nements Socket.io synchronisÃ©s
+   - Micro/camÃ©ra synchronisÃ©s entre participants
    - Chat fonctionnel entre tous les utilisateurs
    - Architecture scalable
-   - Suivi temps réel du statut des médecins
+   - Suivi temps rÃ©el du statut des mÃ©decins
    - Expiration intelligente des sessions
 ============================================================
   `);
@@ -2887,6 +2887,7 @@ server.listen(port, () => {
 const externalUrl = process.env.RENDER_EXTERNAL_URL;
 if (externalUrl) {
   setInterval(() => {
-    fetch(${externalUrl}/api/health).catch(() => {});
+    fetch(externalUrl + '/api/health').catch(() => {});
   }, 10 * 60 * 1000);
 }
+
