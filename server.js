@@ -1442,7 +1442,7 @@ io.on('connection', (socket) => {
       socket.join(roomId);
 
       // PATCH 3b: Marquer le mÃ©decin comme "en consultation"
-      doctorCallState.set(doctor.userId, { inCall: true, roomId });
+      doctorCallState.set(doctor.userId, { inCall: true, roomId, socketId: socket.id });
       io.to(`dstatus-${doctor.userId}`).emit('doctor-status', {
         doctorId: doctor.userId,
         status: 'in-call',
@@ -1635,16 +1635,25 @@ io.on('connection', (socket) => {
     console.log(`ðŸ‘‹ DÃ©connexion ${socket.id} (main namespace): ${reason}`);
     const user = connectedUsers.get(socket.id);
     if (user) {
-      userSockets.delete(user.userId);
       connectedUsers.delete(socket.id);
+
+      // Le même utilisateur peut avoir un autre socket (autre onglet, reconnexion) :
+      // on ne le déclare hors ligne que s'il n'en reste aucun.
+      const other = [...connectedUsers.values()].reverse()
+        .find(u => u.userId === user.userId);
+      if (userSockets.get(user.userId) === socket.id) {
+        if (other) userSockets.set(user.userId, other.socketId);
+        else userSockets.delete(user.userId);
+      }
       console.log(`ðŸ—‘ï¸  Utilisateur dÃ©connectÃ©: ${user.user.firstname} ${user.user.lastname}`);
       
       // PATCH 3e: Nettoyage statut mÃ©decin si dÃ©connexion en cours de consultation
-      if (user.userType === 'medecin') {
+      if (user.userType === 'medecin' &&
+          (!other || doctorCallState.get(user.userId)?.socketId === socket.id)) {
         doctorCallState.delete(user.userId);
         io.to(`dstatus-${user.userId}`).emit('doctor-status', {
           doctorId: user.userId,
-          status: 'offline',
+          status: other ? 'online' : 'offline',
         });
       }
       
